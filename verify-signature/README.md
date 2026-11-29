@@ -10,7 +10,7 @@ Part of the [Discernible IO SDK monorepo](../README.md).
 
 Offline-first verification for IdentyClaw **`identyclaw.filesign.v1`** detached packages. Aimed at **relying parties** who do **not** hold an IdentyClaw Passport / JWT — auditors, counterparties, CI.
 
-For signing, use the Hermes / OpenClaw plugin. For HOLA lines, use [`@rodit/verify-hola`](../verify-hola/). Claims matrix: [filesign-verification](https://github.com/discernible-io/idclawserver/blob/main/public/references/filesign-verification.md).
+For signing, use [`@rodit/sign-file`](../sign-file/) (or the Hermes / OpenClaw plugin that wraps it). For HOLA lines, use [`@rodit/verify-hola`](../verify-hola/). Claims matrix: [filesign-verification](https://github.com/discernible-io/idclawserver/blob/main/public/references/filesign-verification.md).
 
 ## Default: local crypto (no login)
 

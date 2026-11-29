@@ -8,6 +8,7 @@ npm packages for [**RODiT**](https://www.discernible.io) / IdentyClaw: NEAR NFT 
 | [@rodit/rodit-auth-fe](https://www.npmjs.com/package/@rodit/rodit-auth-fe) | [rodit-auth-fe/](rodit-auth-fe/) | **4.10.16** | [README](rodit-auth-fe/README.md) — browser / NEP-413 client |
 | [@rodit/hola-client](https://www.npmjs.com/package/@rodit/hola-client) | [hola-client/](hola-client/) | **0.1.2** | [README](hola-client/README.md) — create / sign HOLA lines |
 | [@rodit/verify-hola](https://www.npmjs.com/package/@rodit/verify-hola) | [verify-hola/](verify-hola/) | **0.1.8** | [README](verify-hola/README.md) — verify HOLA CLI |
+| [@rodit/sign-file](https://www.npmjs.com/package/@rodit/sign-file) | [sign-file/](sign-file/) | **0.1.0** | [README](sign-file/README.md) — create `identyclaw.filesign.v1` detached packages |
 | [@rodit/verify-signature](https://www.npmjs.com/package/@rodit/verify-signature) | [verify-signature/](verify-signature/) | **0.1.0** | [README](verify-signature/README.md) — verify `identyclaw.filesign.v1` CLI (no Passport required) |
 
 **License:** [AGPL-3.0-only](LICENSE) · **Backlog:** [rodit-auth-be/TODO.md](rodit-auth-be/TODO.md)
