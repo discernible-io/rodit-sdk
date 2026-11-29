@@ -4,6 +4,14 @@
 
 export declare const DEFAULT_BASE: string;
 export declare const FILESIGN_PROFILE: "identyclaw.filesign.v1";
+export declare const DEFAULT_ISSUER_NETWORK: "near-mainnet";
+export declare const DEFAULT_PASSPORT_CONTRACT_ID: "genaaaa-identyclaw-com.near";
+
+export interface FilesignIssuer {
+  apiBaseUrl: string;
+  network: string;
+  passportContractId: string;
+}
 
 export interface VerifyFileOptions {
   path?: string | null;
@@ -12,7 +20,8 @@ export interface VerifyFileOptions {
   sig: unknown;
   apiPublicKey?: string | null;
   expectedAddressee?: string | null;
-  baseUrl?: string;
+  /** Explicit API base; when omitted, uses envelope.issuer.apiBaseUrl then env/default */
+  baseUrl?: string | null;
   skipHmacApi?: boolean;
 }
 
@@ -70,6 +79,17 @@ export declare function verifyApiChallenge(args: {
 export declare function buildEnvelope(
   args: Record<string, unknown>
 ): Record<string, unknown>;
+
+export declare function normalizeIssuer(issuer: unknown): FilesignIssuer;
+export declare function buildIssuer(args: {
+  apiBaseUrl: string;
+  network?: string;
+  passportContractId?: string;
+}): FilesignIssuer;
+export declare function resolveVerifyBaseUrl(
+  explicit?: string | null,
+  envelope?: Record<string, unknown> | null
+): string;
 
 export declare function signEnvelope(
   envelope: Record<string, unknown>,

@@ -9,11 +9,16 @@ const crypto = require("crypto");
 const nacl = require("tweetnacl");
 const {
   FILESIGN_PROFILE,
+  DEFAULT_ISSUER_NETWORK,
+  DEFAULT_PASSPORT_CONTRACT_ID,
   buildEnvelope,
+  buildIssuer,
   signEnvelope,
   verifyPackage,
+  verifyFile,
   verifyApiChallenge,
   apiChallengeMessage,
+  resolveVerifyBaseUrl,
   normalizeMode,
   validateSha256Hex,
   canonicalize,
@@ -203,6 +208,24 @@ describe("verify-rpc archival-first tip defaults", () => {
         () => ensureNearEnv(),
         /NEAR_CONTRACT_ID is required.*genaaaa-identyclaw-com\.near/
       );
+    } finally {
+      if (prevContract === undefined) delete process.env.NEAR_CONTRACT_ID;
+      else process.env.NEAR_CONTRACT_ID = prevContract;
+    }
+  });
+
+  it("takes NEAR_CONTRACT_ID from signed envelope.issuer when unset", () => {
+    const prevContract = process.env.NEAR_CONTRACT_ID;
+    try {
+      delete process.env.NEAR_CONTRACT_ID;
+      process.env.NEAR_RPC_URL = DEFAULT_ARCHIVAL_NEAR_RPC_URL;
+      const { contract, contractSource } = ensureNearEnv({
+        envelope: {
+          issuer: buildIssuer({ apiBaseUrl: "https://api.identyclaw.com" })
+        }
+      });
+      assert.equal(contract, DEFAULT_PASSPORT_CONTRACT_ID);
+      assert.equal(contractSource, "issuer");
     } finally {
       if (prevContract === undefined) delete process.env.NEAR_CONTRACT_ID;
       else process.env.NEAR_CONTRACT_ID = prevContract;
@@ -435,6 +458,93 @@ describe("verifyFileViaRpc current-then-historic", () => {
     assert.equal(report.verified, false);
     assert.equal(report.checks.historicTried, false);
     assert.match(report.reasons.join("\n"), /no envelope\.blockHash/);
+  });
+});
+
+describe("envelope.issuer discovery", () => {
+  it("resolveVerifyBaseUrl prefers explicit then issuer then default", () => {
+    const issuer = buildIssuer({ apiBaseUrl: "https://issuer.example/" });
+    assert.equal(
+      resolveVerifyBaseUrl("https://override.example/", { issuer }),
+      "https://override.example"
+    );
+    assert.equal(resolveVerifyBaseUrl(null, { issuer }), "https://issuer.example");
+    assert.equal(
+      resolveVerifyBaseUrl(null, {}),
+      String(process.env.IDENTYCLAW_BASE_URL || "https://api.identyclaw.com").replace(
+        /\/$/,
+        ""
+      )
+    );
+  });
+
+  it("verifyPackage records issuer and still verifies legacy packages", () => {
+    const kp = nacl.sign.keyPair();
+    const hash = crypto.createHash("sha256").update("issuer-pkg").digest("hex");
+    const withIssuer = signEnvelope(
+      buildEnvelope({
+        roditId: "abcdefghijkl",
+        addressee: "PEER",
+        timestamp: "2026-11-28T12:00:00.000Z",
+        blockHash: "Tip",
+        noncetsHex: "E".repeat(32),
+        hash,
+        mode: "raw",
+        issuer: buildIssuer({ apiBaseUrl: "https://api.identyclaw.com" })
+      }),
+      kp.secretKey
+    );
+    const ok = verifyPackage({ package: withIssuer, hash });
+    assert.equal(ok.verified, true);
+    assert.deepEqual(ok.issuer, {
+      apiBaseUrl: "https://api.identyclaw.com",
+      network: DEFAULT_ISSUER_NETWORK,
+      passportContractId: DEFAULT_PASSPORT_CONTRACT_ID
+    });
+    assert.match(ok.human, /Issuer \(api\/network\/contract\)/);
+
+    const legacy = signEnvelope(
+      buildEnvelope({
+        roditId: "abcdefghijkl",
+        addressee: "PEER",
+        timestamp: "2026-11-28T12:00:00.000Z",
+        blockHash: "Tip",
+        noncetsHex: "F".repeat(32),
+        hash,
+        mode: "raw"
+      }),
+      kp.secretKey
+    );
+    const legacyOk = verifyPackage({ package: legacy, hash });
+    assert.equal(legacyOk.verified, true);
+    assert.equal(legacyOk.issuer, null);
+    assert.match(legacyOk.reasons.join("\n"), /no envelope\.issuer/);
+  });
+
+  it("verifyFile uses issuer.apiBaseUrl when baseUrl omitted", async () => {
+    const kp = nacl.sign.keyPair();
+    const hash = crypto.createHash("sha256").update("issuer-base").digest("hex");
+    const signed = signEnvelope(
+      buildEnvelope({
+        roditId: "abcdefghijkl",
+        addressee: "PEER",
+        timestamp: "2026-11-28T12:00:00.000Z",
+        blockHash: "Tip",
+        noncetsHex: "A".repeat(32),
+        hash,
+        mode: "raw",
+        issuer: buildIssuer({ apiBaseUrl: "https://from-issuer.example" })
+      }),
+      kp.secretKey
+    );
+    const report = await verifyFile({
+      hash,
+      sig: signed,
+      skipHmacApi: true
+    });
+    assert.equal(report.verified, true);
+    assert.equal(report.apiBaseUrl, "https://from-issuer.example");
+    assert.match(report.reasons.join("\n"), /apiBaseUrl taken from signed envelope\.issuer/);
   });
 });
 

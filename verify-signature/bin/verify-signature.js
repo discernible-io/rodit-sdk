@@ -24,19 +24,25 @@ Verify paths:
             envelope has blockHash, retry historic bind via
             GET /api/publickey/rodit_token?block_id=
 
+Discovery (self-contained packages):
+  envelope.issuer.apiBaseUrl           used when --base-url / IDENTYCLAW_BASE_URL unset
+  envelope.issuer.passportContractId   used when --near-contract-id / NEAR_CONTRACT_ID unset
+  envelope.issuer.network              informational (e.g. near-mainnet)
+
 RPC env (with --rpc):
   NEAR_RPC_URL          default https://archival-rpc.mainnet.near.org
                         (archival-first; tip get-block needs history.
                         FastNear / rpc.mainnet.near.org are pruned ~1 day —
                         do not use them alone for --rpc tip checks.)
-  NEAR_CONTRACT_ID      required — IdentyClaw mainnet:
-                        genaaaa-identyclaw-com.near
+  NEAR_CONTRACT_ID      env/flag, else signed issuer.passportContractId
+                        (IdentyClaw mainnet: genaaaa-identyclaw-com.near)
   NEAR_RPC_TIMEOUT      optional ms (auth-be deadline; default 5000)
   NEAR_RPC_429_MAX_RETRIES  optional same-URL 429 retries before alternate
                             (auth-be; default 2)
 
 API env (optional helpers):
-  IDENTYCLAW_BASE_URL   default https://api.identyclaw.com (hmac / api-pubkey)
+  IDENTYCLAW_BASE_URL   fallback when issuer.apiBaseUrl absent
+                        (default https://api.identyclaw.com)
   IDENTYCLAW_API_BASE   auth-be publickey base (default https://api.identyclaw.com)
 `);
 }

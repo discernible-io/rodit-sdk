@@ -17,6 +17,11 @@ const MODES = Object.freeze(["raw", "jcs", "prehash"]);
 const DEFAULT_BASE = "https://api.identyclaw.com";
 const HEX64 = /^[0-9a-f]{64}$/;
 
+/** Stable network id for IdentyClaw Passport binding (signed in issuer). */
+const DEFAULT_ISSUER_NETWORK = "near-mainnet";
+/** IdentyClaw mainnet Passport contract (signed in issuer). */
+const DEFAULT_PASSPORT_CONTRACT_ID = "genaaaa-identyclaw-com.near";
+
 function defaultBaseUrl() {
   return process.env.IDENTYCLAW_BASE_URL || DEFAULT_BASE;
 }
@@ -56,6 +61,57 @@ function validateSha256Hex(hex) {
 }
 
 /**
+ * Normalize signed issuer discovery fields (Level B self-contained packages).
+ * @returns {{ apiBaseUrl: string, network: string, passportContractId: string }}
+ */
+function normalizeIssuer(issuer) {
+  if (!issuer || typeof issuer !== "object") {
+    throw new Error("issuer required (object with apiBaseUrl, network, passportContractId)");
+  }
+  const apiBaseUrl = String(issuer.apiBaseUrl || "")
+    .trim()
+    .replace(/\/$/, "");
+  const network = String(issuer.network || "")
+    .trim()
+    .toLowerCase();
+  const passportContractId = String(issuer.passportContractId || "").trim();
+  if (!apiBaseUrl) throw new Error("issuer.apiBaseUrl required");
+  if (!/^https?:\/\//i.test(apiBaseUrl)) {
+    throw new Error("issuer.apiBaseUrl must be an http(s) URL");
+  }
+  if (!network) throw new Error("issuer.network required");
+  if (!passportContractId) throw new Error("issuer.passportContractId required");
+  return { apiBaseUrl, network, passportContractId };
+}
+
+/**
+ * Build issuer from known defaults (tests / fixture helpers).
+ */
+function buildIssuer({
+  apiBaseUrl,
+  network = DEFAULT_ISSUER_NETWORK,
+  passportContractId = DEFAULT_PASSPORT_CONTRACT_ID
+} = {}) {
+  return normalizeIssuer({ apiBaseUrl, network, passportContractId });
+}
+
+/**
+ * Resolve API base URL: explicit option → signed issuer → env/default.
+ * @param {string|null|undefined} explicit
+ * @param {object|null|undefined} envelope
+ */
+function resolveVerifyBaseUrl(explicit, envelope) {
+  if (explicit != null && String(explicit).trim()) {
+    return String(explicit).trim().replace(/\/$/, "");
+  }
+  const fromIssuer = envelope?.issuer?.apiBaseUrl;
+  if (fromIssuer != null && String(fromIssuer).trim()) {
+    return String(fromIssuer).trim().replace(/\/$/, "");
+  }
+  return String(defaultBaseUrl()).replace(/\/$/, "");
+}
+
+/**
  * Build the unsigned envelope object (undefined fields omitted).
  * Exported for tests / fixture builders (CLI does not sign).
  */
@@ -72,6 +128,7 @@ function buildEnvelope({
   filename,
   mediaType,
   soleControl,
+  issuer,
   profile = FILESIGN_PROFILE,
   hashAlg = HASH_ALG
 } = {}) {
@@ -98,6 +155,7 @@ function buildEnvelope({
   if (filename) envelope.filename = String(filename);
   if (mediaType) envelope.mediaType = String(mediaType);
   if (soleControl === true) envelope.soleControl = true;
+  if (issuer != null) envelope.issuer = normalizeIssuer(issuer);
   return envelope;
 }
 
@@ -158,11 +216,16 @@ function verifyApiChallenge({ apiChallenge, blockHash, timestamp, apiPublicKey }
 }
 
 function formatHumanReport(report, envelope) {
+  const issuer = report.issuer || envelope?.issuer || null;
+  const issuerLine = issuer
+    ? `${issuer.apiBaseUrl || "—"} / ${issuer.network || "—"} / ${issuer.passportContractId || "—"}`
+    : "—";
   const lines = [
     `File-sign verification: ${report.verified ? "PASS" : "FAIL"}`,
     `Profile: ${report.profile || envelope?.profile || "—"}`,
     `Who (roditId/keyRef): ${report.who || "—"}`,
     `Addressee: ${envelope?.addressee || "—"}`,
+    `Issuer (api/network/contract): ${issuerLine}`,
     `Tip (blockHash): ${report.tip || "—"}`,
     `Actual timestamp: ${report.actualTimestamp || "—"}`,
     `Challenge path: ${report.challengePath || "—"}`,
@@ -225,6 +288,18 @@ function verifyPackage({
     report.actualTimestamp = envelope.timestamp;
     report.hash = envelope.hash;
     report.mode = envelope.mode;
+    if (envelope.issuer) {
+      try {
+        report.issuer = normalizeIssuer(envelope.issuer);
+      } catch (err) {
+        throw new Error(`invalid envelope.issuer: ${err.message || String(err)}`);
+      }
+    } else {
+      report.issuer = null;
+      report.reasons.push(
+        "no envelope.issuer — using verifier defaults / CLI for apiBaseUrl and Passport contract"
+      );
+    }
 
     if (expectedAddressee != null && String(expectedAddressee).trim()) {
       if (String(envelope.addressee).trim() !== String(expectedAddressee).trim()) {
@@ -358,7 +433,7 @@ async function verifyFile({
   sig,
   apiPublicKey = null,
   expectedAddressee = null,
-  baseUrl = defaultBaseUrl(),
+  baseUrl = null,
   skipHmacApi = false
 } = {}) {
   let pkg = sig;
@@ -368,11 +443,13 @@ async function verifyFile({
     if (pkg.package) pkg = pkg.package;
   }
 
-  let resolvedPubkey = apiPublicKey;
   const envelope = pkg?.envelope;
+  const resolvedBaseUrl = resolveVerifyBaseUrl(baseUrl, envelope);
+
+  let resolvedPubkey = apiPublicKey;
   if (!resolvedPubkey && envelope?.apiChallenge && envelope?.blockHash) {
     try {
-      resolvedPubkey = await fetchApiPubkey(baseUrl);
+      resolvedPubkey = await fetchApiPubkey(resolvedBaseUrl);
     } catch {
       resolvedPubkey = null;
     }
@@ -385,6 +462,23 @@ async function verifyFile({
     apiPublicKey: resolvedPubkey,
     expectedAddressee
   });
+  report.apiBaseUrl = resolvedBaseUrl;
+
+  const issuerUrl = envelope?.issuer?.apiBaseUrl
+    ? String(envelope.issuer.apiBaseUrl).trim().replace(/\/$/, "")
+    : null;
+  if (
+    baseUrl != null &&
+    String(baseUrl).trim() &&
+    issuerUrl &&
+    resolvedBaseUrl !== issuerUrl
+  ) {
+    report.reasons.push(
+      `baseUrl override ${JSON.stringify(resolvedBaseUrl)} differs from signed issuer.apiBaseUrl ${JSON.stringify(issuerUrl)}`
+    );
+  } else if (issuerUrl && resolvedBaseUrl === issuerUrl && (baseUrl == null || !String(baseUrl).trim())) {
+    report.reasons.push("apiBaseUrl taken from signed envelope.issuer");
+  }
 
   const needsHmac =
     !skipHmacApi &&
@@ -398,7 +492,7 @@ async function verifyFile({
   if (needsHmac) {
     try {
       const hmac = await checkHmacIssuance({
-        baseUrl,
+        baseUrl: resolvedBaseUrl,
         blockHash: envelope.blockHash,
         timestamp: envelope.timestamp,
         noncetsHex: envelope.noncetsHex
@@ -434,6 +528,8 @@ async function verifyFile({
   } else if (report.challengePath === "apiChallenge" && resolvedPubkey && !apiPublicKey) {
     report.reasons.push("apiPublicKey fetched from GET /api/filesign/api-pubkey");
     report.human = formatHumanReport(report, envelope);
+  } else if (report.verified) {
+    report.human = formatHumanReport(report, envelope);
   }
 
   return report;
@@ -444,11 +540,16 @@ module.exports = {
   HASH_ALG,
   MODES,
   DEFAULT_BASE,
+  DEFAULT_ISSUER_NETWORK,
+  DEFAULT_PASSPORT_CONTRACT_ID,
   defaultBaseUrl,
   canonicalize,
   parseCanonicalJson,
   normalizeMode,
   validateSha256Hex,
+  normalizeIssuer,
+  buildIssuer,
+  resolveVerifyBaseUrl,
   buildEnvelope,
   envelopeSigningBytes,
   signEnvelope,

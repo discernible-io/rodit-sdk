@@ -1,6 +1,6 @@
 # @rodit/sign-file
 
-**Version:** 0.1.0 · Depends on `@rodit/hola-client` **^0.1.2** for NEAR key + holanonce fetch. · **License:** AGPL-3.0-only · **Node:** >=20
+**Version:** 0.1.1 · Depends on `@rodit/hola-client` **^0.1.2** for NEAR key + holanonce fetch. · **License:** AGPL-3.0-only · **Node:** >=20
 
 ```bash
 npx @rodit/sign-file sign --path ./doc.pdf --addressee PEER \
@@ -52,9 +52,19 @@ Refuse-to-sign without tip watermark unless `--allow-legacy` / `IDENTYCLAW_FILES
 | `--rodit-id ID` | Passport token id |
 | `--jwt JWT` | Host login JWT for `GET /api/holanonce16ts` |
 | `--out FILE` | Write package JSON (also printed) |
-| `--base-url URL` | Overrides `IDENTYCLAW_BASE_URL` |
+| `--base-url URL` | Overrides `IDENTYCLAW_BASE_URL` (also signed into `envelope.issuer.apiBaseUrl`) |
 | `--allow-legacy` | Allow sign when holanonce lacks `blockHash` |
 | `--filename` / `--media-type` | Optional envelope metadata |
+
+Each signed package includes a signed **`envelope.issuer`** block so verifiers can discover how to check it without ambient config:
+
+```json
+"issuer": {
+  "apiBaseUrl": "https://api.identyclaw.com",
+  "network": "near-mainnet",
+  "passportContractId": "genaaaa-identyclaw-com.near"
+}
+```
 
 ## Environment
 
@@ -63,7 +73,9 @@ Refuse-to-sign without tip watermark unless `--allow-legacy` / `IDENTYCLAW_FILES
 | `NEAR_PRIVATE_KEY` / `IDENTYCLAW_NEAR_PRIVATE_KEY` | Signing key |
 | `RODIT_ID` / `IDENTYCLAW_RODIT_ID` | Passport id |
 | `IDENTYCLAW_JWT` | Host session JWT |
-| `IDENTYCLAW_BASE_URL` | `https://api.identyclaw.com` |
+| `IDENTYCLAW_BASE_URL` | `https://api.identyclaw.com` (holanonce + `issuer.apiBaseUrl`) |
+| `IDENTYCLAW_NETWORK` | `near-mainnet` → `issuer.network` |
+| `NEAR_CONTRACT_ID` | `genaaaa-identyclaw-com.near` → `issuer.passportContractId` |
 | `IDENTYCLAW_FILESIGN_ALLOW_LEGACY` | `1` / `true` / `yes` → allow missing tip |
 
 ## Library

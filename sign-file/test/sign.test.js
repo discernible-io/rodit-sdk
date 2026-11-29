@@ -11,10 +11,14 @@ const {
   parseCanonicalJson,
   hashFile,
   buildEnvelope,
+  buildIssuer,
   signEnvelope,
+  signFile,
   normalizeMode,
   validateSha256Hex,
-  FILESIGN_PROFILE
+  FILESIGN_PROFILE,
+  DEFAULT_ISSUER_NETWORK,
+  DEFAULT_PASSPORT_CONTRACT_ID
 } = require("../lib/sign");
 
 function tmpFile(name, contents, encoding = "utf8") {
@@ -62,12 +66,48 @@ describe("signEnvelope", () => {
       noncetsHex: "AA".repeat(16),
       blockHash: "bb".repeat(32),
       hash: "ab".repeat(32),
-      mode: "raw"
+      mode: "raw",
+      issuer: buildIssuer({ apiBaseUrl: "https://api.identyclaw.com" })
     });
     const signed = signEnvelope(envelope, kp.secretKey);
     assert.equal(signed.envelope.profile, FILESIGN_PROFILE);
+    assert.deepEqual(signed.envelope.issuer, {
+      apiBaseUrl: "https://api.identyclaw.com",
+      network: DEFAULT_ISSUER_NETWORK,
+      passportContractId: DEFAULT_PASSPORT_CONTRACT_ID
+    });
     assert.match(signed.agentSig, /^[A-Za-z0-9_-]+$/);
     assert.equal(normalizeMode("RAW"), "raw");
     assert.equal(validateSha256Hex("ab".repeat(32)), "ab".repeat(32));
+  });
+});
+
+describe("signFile issuer", () => {
+  it("embeds signed issuer from baseUrl defaults", async () => {
+    const bs58 = require(require.resolve("bs58", {
+      paths: [require.resolve("@rodit/hola-client")]
+    }));
+    const kp = nacl.sign.keyPair();
+    const nearPrivateKey = `ed25519:${bs58.encode(Buffer.from(kp.secretKey))}`;
+    const file = tmpFile("issuer.bin", "hello-issuer");
+    const result = await signFile({
+      path: file,
+      addressee: "PEERTOKEN12",
+      nearPrivateKey,
+      roditId: "abcdefghijkl",
+      jwt: "unused-when-watermark-supplied",
+      baseUrl: "https://api.example.test/",
+      watermark: {
+        timestamp: "2026-01-01T00:00:00.000Z",
+        noncetsHex: "AA".repeat(16),
+        blockHash: "bb".repeat(32),
+        apiChallenge: "x"
+      }
+    });
+    assert.deepEqual(result.package.envelope.issuer, {
+      apiBaseUrl: "https://api.example.test",
+      network: DEFAULT_ISSUER_NETWORK,
+      passportContractId: DEFAULT_PASSPORT_CONTRACT_ID
+    });
   });
 });

@@ -1,6 +1,6 @@
 # @rodit/verify-signature
 
-**Version:** 0.2.1 · Depends on `@rodit/rodit-auth-be` **^10.1.2** for `--rpc` chain reads + historic publickey. · **License:** AGPL-3.0-only · **Node:** >=20
+**Version:** 0.2.2 · Depends on `@rodit/rodit-auth-be` **^10.1.2** for `--rpc` chain reads + historic publickey. · **License:** AGPL-3.0-only · **Node:** >=20
 
 ```bash
 npx @rodit/verify-signature report --path ./doc.pdf --sig ./doc.filesign.json
@@ -31,6 +31,16 @@ From this monorepo:
 node bin/verify-signature.js report --path ./doc.pdf --sig ./pkg.json
 ```
 
+## Self-contained issuer (signed)
+
+Packages from `@rodit/sign-file` ≥0.1.1 include signed `envelope.issuer`:
+
+- `apiBaseUrl` — used for `api-pubkey` / `check-hmac` when `--base-url` / `IDENTYCLAW_BASE_URL` are unset
+- `network` — e.g. `near-mainnet` (informational; RPC still uses archival defaults)
+- `passportContractId` — used for `--rpc` when `NEAR_CONTRACT_ID` / `--near-contract-id` are unset
+
+CLI overrides still win; a mismatch vs signed issuer is noted in `reasons` (soft warning). Legacy packages without `issuer` keep working with today’s defaults.
+
 ## Optional: NEAR RPC (`--rpc`)
 
 After local verify:
@@ -44,8 +54,8 @@ Tip checks need an **archival** (or other long-retention) RPC. FastNear and `rpc
 ```bash
 # NEAR_RPC_URL defaults to archival if unset; set explicitly if you prefer:
 export NEAR_RPC_URL="https://archival-rpc.mainnet.near.org"
-# Required — IdentyClaw Passport contract (mainnet):
-export NEAR_CONTRACT_ID="genaaaa-identyclaw-com.near"
+# Passport contract: env/flag, else envelope.issuer.passportContractId
+# (IdentyClaw mainnet: genaaaa-identyclaw-com.near)
 
 npx @rodit/verify-signature report --path ./doc.pdf --sig ./pkg.json --rpc
 ```
@@ -67,19 +77,19 @@ npx @rodit/verify-signature report --path ./doc.pdf --sig ./pkg.json --rpc
 | `--api-pubkey B64URL` | API Passport Ed25519 pubkey for offline `apiChallenge` |
 | `--expected-addressee X` | Fail if envelope addressee differs |
 | `--rpc` | Tip + current Passport key via NEAR RPC; historic publickey only on current-key mismatch |
-| `--base-url URL` | Overrides `IDENTYCLAW_BASE_URL` (hmac / api-pubkey helpers only) |
+| `--base-url URL` | Overrides issuer / `IDENTYCLAW_BASE_URL` (hmac / api-pubkey helpers) |
 | `--skip-hmac-api` | Do not call `POST /api/filesign/check-hmac` |
 | `--skip-tip-check` | With `--rpc`, skip `get-block` |
-| `--near-rpc-url` / `--near-contract-id` | Override RPC env for this run |
+| `--near-rpc-url` / `--near-contract-id` | Override RPC env for this run (contract else from `envelope.issuer`) |
 
 ## Environment
 
 | Variable | Default / role |
 | --- | --- |
-| `IDENTYCLAW_BASE_URL` | `https://api.identyclaw.com` (hmac / api-pubkey helpers) |
+| `IDENTYCLAW_BASE_URL` | Fallback when package has no `issuer.apiBaseUrl`: `https://api.identyclaw.com` |
 | `IDENTYCLAW_API_BASE` | auth-be config for historic `api_fetchpublickeybytes` (default same host) |
 | `NEAR_RPC_URL` | Default `https://archival-rpc.mainnet.near.org` with `--rpc`. Tip `get-block` always uses archival (or another non-pruned URL you set); pruned FastNear is not used as a tip fallback. |
-| `NEAR_CONTRACT_ID` | **Required** with `--rpc`. IdentyClaw mainnet Passport contract: `genaaaa-identyclaw-com.near` |
+| `NEAR_CONTRACT_ID` | With `--rpc`: env/flag, else `envelope.issuer.passportContractId`. IdentyClaw mainnet: `genaaaa-identyclaw-com.near` |
 | `NEAR_RPC_TIMEOUT` | optional (ms; auth-be default **5000**) |
 | `NEAR_RPC_429_MAX_RETRIES` | optional; same-URL retries on HTTP 429 before any alternate (auth-be default **2**) |
 

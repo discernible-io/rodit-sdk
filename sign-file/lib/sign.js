@@ -12,8 +12,12 @@ const {
   FILESIGN_PROFILE,
   HASH_ALG,
   MODES,
+  DEFAULT_ISSUER_NETWORK,
+  DEFAULT_PASSPORT_CONTRACT_ID,
   normalizeMode,
   validateSha256Hex,
+  normalizeIssuer,
+  buildIssuer,
   buildEnvelope,
   envelopeSigningBytes,
   signEnvelope,
@@ -51,6 +55,9 @@ function allowLegacyWatermark(explicit) {
  * @param {boolean} [opts.soleControl]
  * @param {boolean|null} [opts.allowLegacy]
  * @param {object|null} [opts.watermark] Pre-fetched holanonce (skips network)
+ * @param {object|null} [opts.issuer] Full issuer override (apiBaseUrl, network, passportContractId)
+ * @param {string|null} [opts.network] Issuer network (default near-mainnet)
+ * @param {string|null} [opts.passportContractId] Passport contract id for issuer
  */
 async function signFile({
   path: filePath = null,
@@ -65,7 +72,10 @@ async function signFile({
   mediaType = null,
   soleControl = true,
   allowLegacy = null,
-  watermark: suppliedWatermark = null
+  watermark: suppliedWatermark = null,
+  issuer: issuerOverride = null,
+  network = null,
+  passportContractId = null
 } = {}) {
   if (!addressee || !String(addressee).trim()) {
     throw new Error("--addressee required (agent-chosen)");
@@ -121,6 +131,21 @@ async function signFile({
     );
   }
 
+  const resolvedBase = String(baseUrl || defaultBaseUrl()).replace(/\/$/, "");
+  const issuer = issuerOverride
+    ? normalizeIssuer(issuerOverride)
+    : buildIssuer({
+        apiBaseUrl: resolvedBase,
+        network:
+          network ||
+          process.env.IDENTYCLAW_NETWORK ||
+          DEFAULT_ISSUER_NETWORK,
+        passportContractId:
+          passportContractId ||
+          process.env.NEAR_CONTRACT_ID ||
+          DEFAULT_PASSPORT_CONTRACT_ID
+      });
+
   const envelope = buildEnvelope({
     roditId,
     addressee,
@@ -132,7 +157,8 @@ async function signFile({
     mode: contentMode,
     filename: filename || (resolvedPath ? path.basename(resolvedPath) : undefined),
     mediaType,
-    soleControl: soleControl === true
+    soleControl: soleControl === true,
+    issuer
   });
 
   const secretKey = nearPrivateKeyToSigningSecretKey(nearPrivateKey);
@@ -159,11 +185,15 @@ module.exports = {
   HASH_ALG,
   MODES,
   DEFAULT_BASE,
+  DEFAULT_ISSUER_NETWORK,
+  DEFAULT_PASSPORT_CONTRACT_ID,
   defaultBaseUrl,
   canonicalize,
   parseCanonicalJson,
   normalizeMode,
   validateSha256Hex,
+  normalizeIssuer,
+  buildIssuer,
   buildEnvelope,
   envelopeSigningBytes,
   signEnvelope,

@@ -2,12 +2,17 @@
 
 const {
   DEFAULT_BASE,
+  DEFAULT_ISSUER_NETWORK,
+  DEFAULT_PASSPORT_CONTRACT_ID,
   defaultBaseUrl,
   verifyFile,
   verifyPackage,
   formatHumanReport,
   FILESIGN_PROFILE,
   buildEnvelope,
+  buildIssuer,
+  normalizeIssuer,
+  resolveVerifyBaseUrl,
   signEnvelope,
   verifyApiChallenge,
   apiChallengeMessage,
@@ -30,6 +35,8 @@ async function buildSignatureReport(options = {}) {
 
 module.exports = {
   DEFAULT_BASE,
+  DEFAULT_ISSUER_NETWORK,
+  DEFAULT_PASSPORT_CONTRACT_ID,
   defaultBaseUrl,
   FILESIGN_PROFILE,
   verifyFile,
@@ -37,6 +44,9 @@ module.exports = {
   buildSignatureReport,
   formatHumanReport,
   buildEnvelope,
+  buildIssuer,
+  normalizeIssuer,
+  resolveVerifyBaseUrl,
   signEnvelope,
   verifyApiChallenge,
   apiChallengeMessage,

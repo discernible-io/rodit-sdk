@@ -17,8 +17,12 @@ Environment alternatives:
   NEAR_PRIVATE_KEY / IDENTYCLAW_NEAR_PRIVATE_KEY
   RODIT_ID / IDENTYCLAW_RODIT_ID
   IDENTYCLAW_JWT
-  IDENTYCLAW_BASE_URL
+  IDENTYCLAW_BASE_URL          → holanonce + signed issuer.apiBaseUrl
+  IDENTYCLAW_NETWORK           → issuer.network (default near-mainnet)
+  NEAR_CONTRACT_ID             → issuer.passportContractId
   IDENTYCLAW_FILESIGN_ALLOW_LEGACY=1
+
+Packages embed signed envelope.issuer so verifiers need less ambient config.
 
 For agent hosts (Hermes/OpenClaw), prefer their CLI — they supply JWT via
 Passport login (@rodit/rodit-auth-be). This binary is for library/CI use.

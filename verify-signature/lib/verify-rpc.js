@@ -8,13 +8,19 @@
  *     and envelope.blockHash is present
  */
 
-const { verifyFile, formatHumanReport, fromBase64Url } = require("./verify");
+const {
+  verifyFile,
+  formatHumanReport,
+  fromBase64Url,
+  DEFAULT_PASSPORT_CONTRACT_ID,
+  DEFAULT_ISSUER_NETWORK
+} = require("./verify");
 
 /** Public archival mainnet — retains tips older than ~1 day (pruned RPCs do not). */
 const DEFAULT_ARCHIVAL_NEAR_RPC_URL = "https://archival-rpc.mainnet.near.org";
 
-/** Passport contract for IdentyClaw mainnet (required for --rpc). */
-const DEFAULT_NEAR_CONTRACT_ID_HINT = "genaaaa-identyclaw-com.near";
+/** Passport contract for IdentyClaw mainnet (required for --rpc when issuer absent). */
+const DEFAULT_NEAR_CONTRACT_ID_HINT = DEFAULT_PASSPORT_CONTRACT_ID;
 
 function isPrunedNearRpcUrl(url) {
   const u = String(url || "").toLowerCase();
@@ -46,9 +52,24 @@ function tipRpcFetchOptions() {
   };
 }
 
-function ensureNearEnv({ nearRpcUrl, nearContractId } = {}) {
+/**
+ * Resolve NEAR RPC + Passport contract.
+ * Contract precedence: explicit nearContractId → existing env → signed envelope.issuer.
+ */
+function ensureNearEnv({ nearRpcUrl, nearContractId, envelope } = {}) {
   if (nearRpcUrl) process.env.NEAR_RPC_URL = nearRpcUrl;
-  if (nearContractId) process.env.NEAR_CONTRACT_ID = nearContractId;
+
+  const issuerContract = envelope?.issuer?.passportContractId
+    ? String(envelope.issuer.passportContractId).trim()
+    : "";
+  let contractSource = "env";
+  if (nearContractId) {
+    process.env.NEAR_CONTRACT_ID = nearContractId;
+    contractSource = "explicit";
+  } else if (!process.env.NEAR_CONTRACT_ID && issuerContract) {
+    process.env.NEAR_CONTRACT_ID = issuerContract;
+    contractSource = "issuer";
+  }
 
   // Archival-first client default: tip checks need history; FastNear is pruned.
   if (!process.env.NEAR_RPC_URL) {
@@ -64,10 +85,10 @@ function ensureNearEnv({ nearRpcUrl, nearContractId } = {}) {
   }
   if (!contract) {
     throw new Error(
-      `NEAR_CONTRACT_ID is required for --rpc verification (IdentyClaw mainnet: ${DEFAULT_NEAR_CONTRACT_ID_HINT})`
+      `NEAR_CONTRACT_ID is required for --rpc verification (set env/flag, or use a package with envelope.issuer.passportContractId; IdentyClaw mainnet: ${DEFAULT_NEAR_CONTRACT_ID_HINT})`
     );
   }
-  return { rpc, contract };
+  return { rpc, contract, contractSource };
 }
 
 function isRoditTokenExpired(token) {
@@ -185,9 +206,15 @@ async function verifyFileViaRpc(options = {}) {
     ...verifyOptions
   } = options;
 
-  ensureNearEnv({ nearRpcUrl, nearContractId });
+  const pkg = loadPackage(verifyOptions.sig);
+  const envelopeEarly = pkg?.envelope;
+  const nearEnv = ensureNearEnv({
+    nearRpcUrl,
+    nearContractId,
+    envelope: envelopeEarly
+  });
 
-  const report = await verifyFile({ ...verifyOptions, baseUrl });
+  const report = await verifyFile({ ...verifyOptions, sig: pkg, baseUrl });
   report.verifyPath = "local+near-rpc";
   report.nearRpcUrl = process.env.NEAR_RPC_URL;
   report.nearContractId = process.env.NEAR_CONTRACT_ID;
@@ -201,13 +228,36 @@ async function verifyFileViaRpc(options = {}) {
     historicTried: false
   };
 
+  if (nearEnv.contractSource === "issuer") {
+    report.reasons.push(
+      "NEAR_CONTRACT_ID taken from signed envelope.issuer.passportContractId"
+    );
+  } else if (
+    (nearEnv.contractSource === "explicit" || nearEnv.contractSource === "env") &&
+    envelopeEarly?.issuer?.passportContractId &&
+    String(process.env.NEAR_CONTRACT_ID).trim() !==
+      String(envelopeEarly.issuer.passportContractId).trim()
+  ) {
+    report.reasons.push(
+      `NEAR_CONTRACT_ID ${JSON.stringify(String(process.env.NEAR_CONTRACT_ID).trim())} differs from signed issuer.passportContractId ${JSON.stringify(String(envelopeEarly.issuer.passportContractId).trim())}`
+    );
+  }
+
+  const issuerNetwork = envelopeEarly?.issuer?.network
+    ? String(envelopeEarly.issuer.network).trim().toLowerCase()
+    : null;
+  if (issuerNetwork && issuerNetwork !== DEFAULT_ISSUER_NETWORK) {
+    report.reasons.push(
+      `signed issuer.network ${JSON.stringify(issuerNetwork)} is not ${DEFAULT_ISSUER_NETWORK}; RPC defaults assume mainnet`
+    );
+  }
+
   if (!report.verified) {
-    report.human = formatHumanReport(report, null);
+    report.human = formatHumanReport(report, envelopeEarly || null);
     return report;
   }
 
-  const pkg = loadPackage(verifyOptions.sig);
-  const envelope = pkg?.envelope;
+  const envelope = envelopeEarly;
   const roditId = String(envelope?.roditId || "")
     .trim()
     .toLowerCase();

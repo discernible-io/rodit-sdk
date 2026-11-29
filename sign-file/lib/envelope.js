@@ -13,6 +13,11 @@ const HASH_ALG = "sha256";
 const MODES = Object.freeze(["raw", "jcs", "prehash"]);
 const HEX64 = /^[0-9a-f]{64}$/;
 
+/** Stable network id for IdentyClaw Passport binding (signed in issuer). */
+const DEFAULT_ISSUER_NETWORK = "near-mainnet";
+/** IdentyClaw mainnet Passport contract (signed in issuer). */
+const DEFAULT_PASSPORT_CONTRACT_ID = "genaaaa-identyclaw-com.near";
+
 function toBase64Url(bytes) {
   return Buffer.from(bytes)
     .toString("base64")
@@ -47,6 +52,41 @@ function validateSha256Hex(hex) {
   return h;
 }
 
+/**
+ * Normalize signed issuer discovery fields (Level B self-contained packages).
+ * @returns {{ apiBaseUrl: string, network: string, passportContractId: string }}
+ */
+function normalizeIssuer(issuer) {
+  if (!issuer || typeof issuer !== "object") {
+    throw new Error("issuer required (object with apiBaseUrl, network, passportContractId)");
+  }
+  const apiBaseUrl = String(issuer.apiBaseUrl || "")
+    .trim()
+    .replace(/\/$/, "");
+  const network = String(issuer.network || "")
+    .trim()
+    .toLowerCase();
+  const passportContractId = String(issuer.passportContractId || "").trim();
+  if (!apiBaseUrl) throw new Error("issuer.apiBaseUrl required");
+  if (!/^https?:\/\//i.test(apiBaseUrl)) {
+    throw new Error("issuer.apiBaseUrl must be an http(s) URL");
+  }
+  if (!network) throw new Error("issuer.network required");
+  if (!passportContractId) throw new Error("issuer.passportContractId required");
+  return { apiBaseUrl, network, passportContractId };
+}
+
+/**
+ * Build issuer from sign-time defaults (api host + NEAR Passport contract).
+ */
+function buildIssuer({
+  apiBaseUrl,
+  network = DEFAULT_ISSUER_NETWORK,
+  passportContractId = DEFAULT_PASSPORT_CONTRACT_ID
+} = {}) {
+  return normalizeIssuer({ apiBaseUrl, network, passportContractId });
+}
+
 function buildEnvelope({
   roditId,
   keyRef,
@@ -60,6 +100,7 @@ function buildEnvelope({
   filename,
   mediaType,
   soleControl,
+  issuer,
   profile = FILESIGN_PROFILE,
   hashAlg = HASH_ALG
 } = {}) {
@@ -86,6 +127,7 @@ function buildEnvelope({
   if (filename) envelope.filename = String(filename);
   if (mediaType) envelope.mediaType = String(mediaType);
   if (soleControl === true) envelope.soleControl = true;
+  if (issuer != null) envelope.issuer = normalizeIssuer(issuer);
   return envelope;
 }
 
@@ -121,10 +163,14 @@ module.exports = {
   FILESIGN_PROFILE,
   HASH_ALG,
   MODES,
+  DEFAULT_ISSUER_NETWORK,
+  DEFAULT_PASSPORT_CONTRACT_ID,
   toBase64Url,
   fromBase64Url,
   normalizeMode,
   validateSha256Hex,
+  normalizeIssuer,
+  buildIssuer,
   buildEnvelope,
   envelopeSigningBytes,
   signEnvelope,

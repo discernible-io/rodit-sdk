@@ -6,12 +6,26 @@ export declare const DEFAULT_BASE: string;
 export declare const FILESIGN_PROFILE: "identyclaw.filesign.v1";
 export declare const HASH_ALG: "sha256";
 export declare const MODES: readonly ["raw", "jcs", "prehash"];
+export declare const DEFAULT_ISSUER_NETWORK: "near-mainnet";
+export declare const DEFAULT_PASSPORT_CONTRACT_ID: "genaaaa-identyclaw-com.near";
+
+export interface FilesignIssuer {
+  apiBaseUrl: string;
+  network: string;
+  passportContractId: string;
+}
 
 export declare function defaultBaseUrl(): string;
 export declare function canonicalize(value: unknown): string;
 export declare function parseCanonicalJson(text: string): unknown;
 export declare function normalizeMode(mode?: string): string;
 export declare function validateSha256Hex(hex: string): string;
+export declare function normalizeIssuer(issuer: unknown): FilesignIssuer;
+export declare function buildIssuer(args: {
+  apiBaseUrl: string;
+  network?: string;
+  passportContractId?: string;
+}): FilesignIssuer;
 
 export declare function buildEnvelope(
   args: Record<string, unknown>
@@ -70,6 +84,10 @@ export interface SignFileOptions {
   soleControl?: boolean;
   allowLegacy?: boolean | null;
   watermark?: Record<string, unknown> | null;
+  /** Full signed issuer override; otherwise built from baseUrl / network / passportContractId */
+  issuer?: FilesignIssuer | null;
+  network?: string | null;
+  passportContractId?: string | null;
 }
 
 export interface SignFileResult {
