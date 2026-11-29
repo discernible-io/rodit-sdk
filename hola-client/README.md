@@ -1,6 +1,6 @@
 # @rodit/hola-client
 
-**Version:** 0.1.2 · **License:** AGPL-3.0-only · **Node:** >=20
+**Version:** 0.1.3 · **License:** AGPL-3.0-only · **Node:** >=20
 
 ```bash
 npm install @rodit/hola-client

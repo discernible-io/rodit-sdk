@@ -19,8 +19,10 @@ Verify paths:
   default   Local crypto (hash + agentSig + apiChallenge). Optional public
             GET /api/filesign/api-pubkey and POST /api/filesign/check-hmac.
             No IdentyClaw Passport / JWT required.
-  --rpc     Same local verify, then bind roditId → current owner_id public key
-            via NEAR RPC; optional get-block(blockHash)
+  --rpc     Same local verify, then bind roditId → current owner_id via NEAR
+            RPC + optional get-block(blockHash). If current key mismatches and
+            envelope has blockHash, retry historic bind via
+            GET /api/publickey/rodit_token?block_id=
 
 RPC env (required with --rpc):
   NEAR_RPC_URL          e.g. https://rpc.mainnet.fastnear.com
@@ -28,7 +30,8 @@ RPC env (required with --rpc):
   NEAR_RPC_TIMEOUT      optional milliseconds
 
 API env (optional helpers):
-  IDENTYCLAW_BASE_URL   default https://api.identyclaw.com
+  IDENTYCLAW_BASE_URL   default https://api.identyclaw.com (hmac / api-pubkey)
+  IDENTYCLAW_API_BASE   auth-be publickey base (default https://api.identyclaw.com)
 `);
 }
 

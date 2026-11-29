@@ -1,6 +1,6 @@
 {
   "name": "@rodit/verify-signature",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Verify IdentyClaw identyclaw.filesign.v1 detached packages (CLI and library; offline-first, optional NEAR RPC / HMAC API)",
   "license": "AGPL-3.0-only",
   "type": "commonjs",
@@ -16,7 +16,7 @@
     }
   },
   "dependencies": {
-    "@rodit/rodit-auth-be": "^10.0.5",
+    "@rodit/rodit-auth-be": "^10.1.0",
     "tweetnacl": "^1.0.3"
   },
   "engines": {

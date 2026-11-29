@@ -150,6 +150,20 @@ export declare function healthCheckRPC(...args: unknown[]): Promise<unknown>;
 export declare function resolveHealthyNearRpcUrl(...args: unknown[]): Promise<string>;
 export declare function fetchWithRetry(...args: unknown[]): Promise<unknown>;
 export declare function nearorg_rpc_timestamp(...args: unknown[]): Promise<unknown>;
+export declare function api_fetchpublickeybytes(options: {
+  token_id: string;
+  block_id?: string | number;
+}): Promise<{
+  token_id: string;
+  publicKey: string | null;
+  owner_id: string | null;
+  source: string | null;
+  txHash: string | null;
+  blockHeight: number | string | null;
+  cacheMiss: unknown;
+  publicKeyBytes: Uint8Array | null;
+  raw: Record<string, unknown>;
+}>;
 export declare const NearRpcError: unknown;
 
 export declare const services: {

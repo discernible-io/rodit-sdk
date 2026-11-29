@@ -2,6 +2,17 @@
 
 All notable changes to `@rodit/rodit-auth-be` are documented here.
 
+## [10.1.0] — 2026-11-29
+
+### Added
+
+- **`api_fetchpublickeybytes({ token_id, block_id? })`:** IdentyClaw HTTP twin of
+  `nearorg_rpc_fetchpublickeybytes` for `GET /api/publickey/rodit_token` (historic
+  when `block_id` is set). API base from config/env `IDENTYCLAW_API_BASE` (default
+  `https://api.identyclaw.com`), same pattern as `NEAR_RPC_URL`. Returns normalized
+  `publicKey` / `owner_id` / `source` / proof pointers plus `publicKeyBytes`.
+  Current-key login still uses NEAR RPC `nearorg_rpc_tokenfromroditid` unchanged.
+
 ## [10.0.5] — 2026-11-15
 
 ### Added

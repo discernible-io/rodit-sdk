@@ -285,6 +285,8 @@ const FALLBACK_DEFAULTS = {
   // Outbound NEAR RPC deadline (ms). Coding standard: every RPC/HTTP/chain call has a deadline.
   NEAR_RPC_TIMEOUT: 5000,
   NEAR_CONTRACT_ID: "discernible-io.near",
+  // Public IdentyClaw API base for historic Passport key lookup (no JWT).
+  IDENTYCLAW_API_BASE: "https://api.identyclaw.com",
   SERVICE_NAME: "service-name-not-set",
   // Runtime environment.
   // Options: "main", "development", "test"

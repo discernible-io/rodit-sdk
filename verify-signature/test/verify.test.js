@@ -168,6 +168,195 @@ describe("apiChallenge offline verify", () => {
   });
 });
 
+describe("verifyFileViaRpc current-then-historic", () => {
+  const { verifyFileViaRpc } = require("../lib/verify-rpc");
+
+  function signedPackage(agentSecretKey, { publicKeyBytes, blockHash = "TipHash" }) {
+    const payload = "rpc-bind";
+    const hash = crypto.createHash("sha256").update(payload).digest("hex");
+    const envelope = buildEnvelope({
+      roditId: "abcdefghijkl",
+      addressee: "MUNDO",
+      timestamp: "2026-11-28T12:00:00.000Z",
+      blockHash,
+      noncetsHex: "E".repeat(32),
+      hash,
+      mode: "raw"
+    });
+    const signed = signEnvelope(envelope, agentSecretKey);
+    signed.publicKey = Buffer.from(publicKeyBytes)
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
+    return { payload, hash, signed };
+  }
+
+  it("binds via current NEAR key without calling historic publickey", async () => {
+    const kp = nacl.sign.keyPair();
+    const { payload, signed } = signedPackage(kp.secretKey, {
+      publicKeyBytes: kp.publicKey
+    });
+    const file = tmpFile("rpc-current.bin", payload);
+    const sigPath = tmpFile("rpc-current.sig.json", JSON.stringify(signed));
+
+    let historicCalls = 0;
+    const fake = {
+      async fetchNearRpc() {
+        return { result: { header: { hash: "TipHash", height: 99 } } };
+      },
+      async nearorg_rpc_tokenfromroditid() {
+        return {
+          token_id: "abcdefghijkl",
+          owner_id: Buffer.from(kp.publicKey).toString("hex"),
+          metadata: { not_after: "1970-01-01T00:00:00.000Z" }
+        };
+      },
+      async nearorg_rpc_fetchpublickeybytes(ownerId) {
+        return new Uint8Array(Buffer.from(ownerId, "hex"));
+      },
+      async api_fetchpublickeybytes() {
+        historicCalls += 1;
+        throw new Error("historic should not run");
+      }
+    };
+
+    const report = await verifyFileViaRpc({
+      path: file,
+      sig: sigPath,
+      skipHmacApi: true,
+      nearRpcUrl: "https://rpc.example.test",
+      nearContractId: "genaaaa-identyclaw-com.near",
+      _testBlockchainService: fake
+    });
+
+    assert.equal(report.verified, true);
+    assert.equal(report.passportKeySource, "near-rpc");
+    assert.equal(report.checks.historicTried, false);
+    assert.equal(historicCalls, 0);
+  });
+
+  it("tries historic publickey only after current key mismatch", async () => {
+    const agentKp = nacl.sign.keyPair();
+    const currentKp = nacl.sign.keyPair();
+    const { payload, signed } = signedPackage(agentKp.secretKey, {
+      publicKeyBytes: agentKp.publicKey,
+      blockHash: "HistoricTip"
+    });
+    const file = tmpFile("rpc-historic.bin", payload);
+    const sigPath = tmpFile("rpc-historic.sig.json", JSON.stringify(signed));
+
+    let historicCalls = 0;
+    const fake = {
+      async fetchNearRpc() {
+        return { result: { header: { hash: "HistoricTip", height: 123 } } };
+      },
+      async nearorg_rpc_tokenfromroditid() {
+        return {
+          token_id: "abcdefghijkl",
+          owner_id: Buffer.from(currentKp.publicKey).toString("hex"),
+          metadata: { not_after: "1970-01-01T00:00:00.000Z" }
+        };
+      },
+      async nearorg_rpc_fetchpublickeybytes(ownerId) {
+        return new Uint8Array(Buffer.from(ownerId, "hex"));
+      },
+      async api_fetchpublickeybytes(opts) {
+        historicCalls += 1;
+        assert.equal(opts.token_id, "abcdefghijkl");
+        assert.equal(opts.block_id, 123);
+        return {
+          token_id: "abcdefghijkl",
+          publicKey: null,
+          owner_id: null,
+          source: "identyclaw-sqlite",
+          txHash: "txABC",
+          blockHeight: 123,
+          cacheMiss: null,
+          publicKeyBytes: agentKp.publicKey,
+          raw: {}
+        };
+      }
+    };
+
+    const report = await verifyFileViaRpc({
+      path: file,
+      sig: sigPath,
+      skipHmacApi: true,
+      nearRpcUrl: "https://rpc.example.test",
+      nearContractId: "genaaaa-identyclaw-com.near",
+      _testBlockchainService: fake
+    });
+
+    assert.equal(historicCalls, 1);
+    assert.equal(report.verified, true);
+    assert.equal(report.checks.historicTried, true);
+    assert.equal(report.passportKeySource, "identyclaw-sqlite");
+    assert.match(
+      report.reasons.join("\n"),
+      /historic publickey/
+    );
+  });
+
+  it("does not call historic publickey when blockHash is missing", async () => {
+    const agentKp = nacl.sign.keyPair();
+    const currentKp = nacl.sign.keyPair();
+    const payload = "rpc-no-tip";
+    const hash = crypto.createHash("sha256").update(payload).digest("hex");
+    const envelope = buildEnvelope({
+      roditId: "abcdefghijkl",
+      addressee: "MUNDO",
+      timestamp: "2026-11-28T12:00:00.000Z",
+      noncetsHex: "F".repeat(32),
+      hash,
+      mode: "raw"
+    });
+    const signed = signEnvelope(envelope, agentKp.secretKey);
+    signed.publicKey = Buffer.from(agentKp.publicKey)
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
+    const file = tmpFile("rpc-no-tip.bin", payload);
+    const sigPath = tmpFile("rpc-no-tip.sig.json", JSON.stringify(signed));
+
+    let historicCalls = 0;
+    const fake = {
+      async fetchNearRpc() {
+        throw new Error("tip should not run");
+      },
+      async nearorg_rpc_tokenfromroditid() {
+        return {
+          token_id: "abcdefghijkl",
+          owner_id: Buffer.from(currentKp.publicKey).toString("hex"),
+          metadata: { not_after: "1970-01-01T00:00:00.000Z" }
+        };
+      },
+      async nearorg_rpc_fetchpublickeybytes(ownerId) {
+        return new Uint8Array(Buffer.from(ownerId, "hex"));
+      },
+      async api_fetchpublickeybytes() {
+        historicCalls += 1;
+        throw new Error("historic should not run");
+      }
+    };
+
+    const report = await verifyFileViaRpc({
+      path: file,
+      sig: sigPath,
+      skipHmacApi: true,
+      nearRpcUrl: "https://rpc.example.test",
+      nearContractId: "genaaaa-identyclaw-com.near",
+      _testBlockchainService: fake
+    });
+
+    assert.equal(historicCalls, 0);
+    assert.equal(report.verified, false);
+    assert.equal(report.checks.historicTried, false);
+    assert.match(report.reasons.join("\n"), /no envelope\.blockHash/);
+  });
+});
+
 describe("CLI smoke", () => {
   it("exits 0 on valid package via bin", async () => {
     const { spawnSync } = require("child_process");

@@ -1,6 +1,6 @@
 # @rodit/verify-signature
 
-**Version:** 0.1.0 · Depends on `@rodit/rodit-auth-be` **^10.0.5** for `--rpc` chain reads. · **License:** AGPL-3.0-only · **Node:** >=20
+**Version:** 0.2.0 · Depends on `@rodit/rodit-auth-be` **^10.1.0** for `--rpc` chain reads + historic publickey. · **License:** AGPL-3.0-only · **Node:** >=20
 
 ```bash
 npx @rodit/verify-signature report --path ./doc.pdf --sig ./doc.filesign.json
@@ -33,7 +33,11 @@ node bin/verify-signature.js report --path ./doc.pdf --sig ./pkg.json
 
 ## Optional: NEAR RPC (`--rpc`)
 
-After local verify, bind `roditId` → current Passport `owner_id` public key must equal `package.publicKey`, and confirm `blockHash` via `get-block` (unless `--skip-tip-check`).
+After local verify:
+
+1. Confirm `blockHash` via NEAR `get-block` (unless `--skip-tip-check`).
+2. Bind `roditId` → **current** Passport `owner_id` key via NEAR RPC (must equal `package.publicKey`).
+3. Only if current key mismatches and the envelope has `blockHash`: historic bind via `GET /api/publickey/rodit_token?token_id=&block_id=` (same `--rpc` UX).
 
 ```bash
 export NEAR_RPC_URL="https://rpc.mainnet.fastnear.com"
@@ -58,8 +62,8 @@ npx @rodit/verify-signature report --path ./doc.pdf --sig ./pkg.json --rpc
 | `--sig PKG.json` | Detached package JSON (or wrapper with `.package`) |
 | `--api-pubkey B64URL` | API Passport Ed25519 pubkey for offline `apiChallenge` |
 | `--expected-addressee X` | Fail if envelope addressee differs |
-| `--rpc` | Passport key binding + tip via `@rodit/rodit-auth-be` |
-| `--base-url URL` | Overrides `IDENTYCLAW_BASE_URL` |
+| `--rpc` | Tip + current Passport key via NEAR RPC; historic publickey only on current-key mismatch |
+| `--base-url URL` | Overrides `IDENTYCLAW_BASE_URL` (hmac / api-pubkey helpers only) |
 | `--skip-hmac-api` | Do not call `POST /api/filesign/check-hmac` |
 | `--skip-tip-check` | With `--rpc`, skip `get-block` |
 | `--near-rpc-url` / `--near-contract-id` | Override RPC env for this run |
@@ -68,7 +72,8 @@ npx @rodit/verify-signature report --path ./doc.pdf --sig ./pkg.json --rpc
 
 | Variable | Default / role |
 | --- | --- |
-| `IDENTYCLAW_BASE_URL` | `https://api.identyclaw.com` (public helpers only) |
+| `IDENTYCLAW_BASE_URL` | `https://api.identyclaw.com` (hmac / api-pubkey helpers) |
+| `IDENTYCLAW_API_BASE` | auth-be config for historic `api_fetchpublickeybytes` (default same host) |
 | `NEAR_RPC_URL` | Required with `--rpc` |
 | `NEAR_CONTRACT_ID` | Required with `--rpc` |
 | `NEAR_RPC_TIMEOUT` | optional (ms; auth-be default) |

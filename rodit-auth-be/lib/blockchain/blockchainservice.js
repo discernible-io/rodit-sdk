@@ -1801,6 +1801,154 @@ async function nearorg_rpc_verifysignature(token_id, nonce, sig) {
   return false;
 }
 
+const DEFAULT_IDENTYCLAW_API_BASE = "https://api.identyclaw.com";
+const HEX64 = /^[0-9a-f]{64}$/i;
+
+/**
+ * Resolve IdentyClaw API base for public HTTP helpers (no JWT).
+ * Config/env only (same pattern as NEAR_RPC_URL): IDENTYCLAW_API_BASE → default.
+ * @returns {string}
+ */
+function getIdentyclawApiBase() {
+  return String(
+    config.get("IDENTYCLAW_API_BASE", DEFAULT_IDENTYCLAW_API_BASE) ||
+      DEFAULT_IDENTYCLAW_API_BASE
+  ).replace(/\/$/, "");
+}
+
+/**
+ * Decode Passport Ed25519 public key from base64url `publicKey` or hex `owner_id`.
+ * @param {{ publicKey?: string, owner_id?: string }} body
+ * @returns {Uint8Array|null}
+ */
+function publicKeyBytesFromPublickeyBody(body) {
+  if (!body || typeof body !== "object") return null;
+  const pk = body.publicKey != null ? String(body.publicKey).trim() : "";
+  if (pk) {
+    try {
+      const s = pk.replace(/-/g, "+").replace(/_/g, "/");
+      const pad = s.length % 4 === 0 ? "" : "=".repeat(4 - (s.length % 4));
+      const bytes = new Uint8Array(Buffer.from(s + pad, "base64"));
+      if (bytes.length === 32) return bytes;
+    } catch {
+      /* fall through to owner_id */
+    }
+  }
+  const owner = body.owner_id != null ? String(body.owner_id).trim() : "";
+  if (HEX64.test(owner)) {
+    return new Uint8Array(Buffer.from(owner.toLowerCase(), "hex"));
+  }
+  return null;
+}
+
+/**
+ * Public Passport key lookup via IdentyClaw HTTP (historic when block_id set).
+ * Prefer NEAR RPC for current-key binds; use this for tip-aware / historic binds.
+ *
+ * @param {{ token_id: string, block_id?: string|number }} options
+ * @returns {Promise<{
+ *   token_id: string,
+ *   publicKey: string|null,
+ *   owner_id: string|null,
+ *   source: string|null,
+ *   txHash: string|null,
+ *   blockHeight: number|string|null,
+ *   cacheMiss: unknown,
+ *   publicKeyBytes: Uint8Array|null,
+ *   raw: object
+ * }>}
+ */
+async function api_fetchpublickeybytes(options = {}) {
+  const token_id = String(options.token_id || "")
+    .trim()
+    .toLowerCase();
+  if (!token_id) {
+    throw new Error("api_fetchpublickeybytes requires token_id");
+  }
+
+  const requestId = ulid();
+  const base = getIdentyclawApiBase();
+  const params = new URLSearchParams({ token_id });
+  if (options.block_id != null && String(options.block_id).trim() !== "") {
+    params.set("block_id", String(options.block_id).trim());
+  }
+  const url = `${base}/api/publickey/rodit_token?${params.toString()}`;
+  const timeoutMs = getNearRpcTimeoutMs();
+  const baseContext = createLogContext("BlockchainService", "api_fetchpublickeybytes", {
+    requestId,
+    token_id,
+    block_id: options.block_id != null ? String(options.block_id) : null,
+    apiBase: base,
+    operation: "api_fetchpublickeybytes",
+    sourceId: "BlockchainService.api_fetchpublickeybytes"
+  });
+
+  logger.debugWithContext("Fetching Passport public key via IdentyClaw API", baseContext);
+
+  let response;
+  try {
+    response = await fetchWithDeadline(
+      url,
+      {
+        method: "GET",
+        headers: { Accept: "application/json" }
+      },
+      timeoutMs
+    );
+  } catch (err) {
+    const message = err?.name === "AbortError"
+      ? `api_fetchpublickeybytes timed out after ${timeoutMs}ms`
+      : `api_fetchpublickeybytes network error: ${err?.message || String(err)}`;
+    logger.warnWithContext(message, {
+      ...baseContext,
+      result: "source_error",
+      resultText: message
+    });
+    throw new Error(message);
+  }
+
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+
+  if (!response.ok) {
+    const detail =
+      body?.error?.message ||
+      body?.message ||
+      `HTTP ${response.status}`;
+    const message = `api_fetchpublickeybytes failed: ${detail}`;
+    logger.warnWithContext(message, {
+      ...baseContext,
+      result: "source_error",
+      resultText: message,
+      statusCode: response.status
+    });
+    throw new Error(message);
+  }
+
+  const raw = body && typeof body === "object" ? body : {};
+  const publicKeyBytes = publicKeyBytesFromPublickeyBody(raw);
+  return {
+    token_id: raw.token_id || raw.tokenId || token_id,
+    publicKey: raw.publicKey != null ? String(raw.publicKey) : null,
+    owner_id: raw.owner_id != null ? String(raw.owner_id) : null,
+    source: raw.source != null ? String(raw.source) : null,
+    txHash: raw.txHash != null ? String(raw.txHash) : null,
+    blockHeight:
+      raw.blockHeight != null
+        ? raw.blockHeight
+        : raw.block_height != null
+          ? raw.block_height
+          : null,
+    cacheMiss: raw.cacheMiss != null ? raw.cacheMiss : raw.cache_miss ?? null,
+    publicKeyBytes,
+    raw
+  };
+}
+
 /**
  * Health check for NEAR RPC endpoint
  * Tests connectivity and rate limits before accepting traffic
@@ -1976,6 +2124,9 @@ module.exports = {
     nearorg_rpc_rodit_owner,
     nearorg_rpc_getnonce,
     nearorg_rpc_verifysignature,
+    api_fetchpublickeybytes,
+    getIdentyclawApiBase,
+    publicKeyBytesFromPublickeyBody,
     healthCheckRPC,
     resolveHealthyNearRpcUrl,
     fetchNearRpc,

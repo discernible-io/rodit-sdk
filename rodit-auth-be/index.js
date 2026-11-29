@@ -2068,6 +2068,7 @@ module.exports = {
   VersionManager,
   // Blockchain service functions
   nearorg_rpc_timestamp: blockchainService.nearorg_rpc_timestamp,
+  api_fetchpublickeybytes: blockchainService.api_fetchpublickeybytes,
   NearRpcError,
   // Startup validation and health check functions
   validateConfig: config.validate,
