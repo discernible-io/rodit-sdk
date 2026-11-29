@@ -2,7 +2,7 @@
 
 /**
  * Optional NEAR RPC binding for file-sign packages:
- *   - tip: get-block(blockHash)
+ *   - tip: get-block(blockHash) via archival-first RPC (never pruned fallback)
  *   - current Passport key bind via NEAR RPC (primary)
  *   - historic bind via GET /api/publickey/rodit_token only when current key fails
  *     and envelope.blockHash is present
@@ -10,20 +10,61 @@
 
 const { verifyFile, formatHumanReport, fromBase64Url } = require("./verify");
 
+/** Public archival mainnet — retains tips older than ~1 day (pruned RPCs do not). */
+const DEFAULT_ARCHIVAL_NEAR_RPC_URL = "https://archival-rpc.mainnet.near.org";
+
+/** Passport contract for IdentyClaw mainnet (required for --rpc). */
+const DEFAULT_NEAR_CONTRACT_ID_HINT = "genaaaa-identyclaw-com.near";
+
+function isPrunedNearRpcUrl(url) {
+  const u = String(url || "").toLowerCase();
+  if (!u) return false;
+  if (u.includes("archival")) return false;
+  // Short-retention public endpoints: UNKNOWN_BLOCK for tips older than ~1 day.
+  return (
+    u.includes("fastnear.com") ||
+    u.includes("rpc.mainnet.near.org") ||
+    u.includes("rpc.testnet.near.org")
+  );
+}
+
+/**
+ * Tip get-block must not fall through to a pruned node after archival 429.
+ * Pruned UNKNOWN_BLOCK was previously reported as tipExists: false.
+ */
+function tipRpcFetchOptions() {
+  const configured = process.env.NEAR_RPC_URL || DEFAULT_ARCHIVAL_NEAR_RPC_URL;
+  if (isPrunedNearRpcUrl(configured)) {
+    return {
+      primaryRpcUrl: DEFAULT_ARCHIVAL_NEAR_RPC_URL,
+      fallbackRpcUrl: null
+    };
+  }
+  return {
+    primaryRpcUrl: configured,
+    fallbackRpcUrl: null
+  };
+}
+
 function ensureNearEnv({ nearRpcUrl, nearContractId } = {}) {
   if (nearRpcUrl) process.env.NEAR_RPC_URL = nearRpcUrl;
   if (nearContractId) process.env.NEAR_CONTRACT_ID = nearContractId;
+
+  // Archival-first client default: tip checks need history; FastNear is pruned.
+  if (!process.env.NEAR_RPC_URL) {
+    process.env.NEAR_RPC_URL = DEFAULT_ARCHIVAL_NEAR_RPC_URL;
+  }
 
   const rpc = process.env.NEAR_RPC_URL;
   const contract = process.env.NEAR_CONTRACT_ID;
   if (!rpc) {
     throw new Error(
-      "NEAR_RPC_URL is required for --rpc verification (e.g. https://rpc.mainnet.fastnear.com)"
+      `NEAR_RPC_URL is required for --rpc verification (default ${DEFAULT_ARCHIVAL_NEAR_RPC_URL}; FastNear is pruned and cannot verify tips older than ~1 day)`
     );
   }
   if (!contract) {
     throw new Error(
-      "NEAR_CONTRACT_ID is required for --rpc verification (e.g. genaaaa-identyclaw-com.near)"
+      `NEAR_CONTRACT_ID is required for --rpc verification (IdentyClaw mainnet: ${DEFAULT_NEAR_CONTRACT_ID_HINT})`
     );
   }
   return { rpc, contract };
@@ -57,7 +98,19 @@ function loadBlockchainService(override) {
   return require("@rodit/rodit-auth-be").blockchainService;
 }
 
+function jsonRpcErrorName(parsed) {
+  const err = parsed?.error;
+  if (!err) return null;
+  if (typeof err.name === "string" && err.name) return err.name;
+  if (typeof err.cause?.name === "string" && err.cause.name) return err.cause.name;
+  if (typeof err.message === "string" && /UNKNOWN_BLOCK/i.test(err.message)) {
+    return "UNKNOWN_BLOCK";
+  }
+  return typeof err.code === "number" ? `code_${err.code}` : "rpc_error";
+}
+
 async function resolveTip(blockHash, blockchainService = loadBlockchainService()) {
+  const tipOpts = tipRpcFetchOptions();
   const response = await blockchainService.fetchNearRpc(
     {
       jsonrpc: "2.0",
@@ -65,7 +118,12 @@ async function resolveTip(blockHash, blockchainService = loadBlockchainService()
       method: "block",
       params: { block_id: blockHash }
     },
-    { operation: "verify_signature_tip", sourceId: "verify-signature.verify-rpc" }
+    {
+      operation: "verify_signature_tip",
+      sourceId: "verify-signature.verify-rpc",
+      primaryRpcUrl: tipOpts.primaryRpcUrl,
+      fallbackRpcUrl: tipOpts.fallbackRpcUrl
+    }
   );
   // Real fetchNearRpc returns a fetch Response; tests may return a parsed body.
   const parsed =
@@ -74,6 +132,17 @@ async function resolveTip(blockHash, blockchainService = loadBlockchainService()
       : response;
   if (response && typeof response.ok === "boolean" && !response.ok) {
     throw new Error(`NEAR get-block HTTP ${response.status}`);
+  }
+  const rpcError = jsonRpcErrorName(parsed);
+  // On archival, UNKNOWN_BLOCK means the tip is absent. Do not map pruned
+  // UNKNOWN_BLOCK here — tipRpcFetchOptions never falls back to pruned.
+  if (rpcError === "UNKNOWN_BLOCK") {
+    return { exists: false, hash: null, height: null };
+  }
+  if (rpcError) {
+    throw new Error(
+      `NEAR get-block RPC error ${rpcError} via ${tipOpts.primaryRpcUrl}`
+    );
   }
   const header = parsed?.result?.header;
   const hash = header?.hash || null;
@@ -312,5 +381,8 @@ module.exports = {
   buildSignatureReportViaRpc,
   checkTipExists,
   resolveTip,
-  publicKeysEqual
+  publicKeysEqual,
+  DEFAULT_ARCHIVAL_NEAR_RPC_URL,
+  isPrunedNearRpcUrl,
+  tipRpcFetchOptions
 };

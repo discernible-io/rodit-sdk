@@ -105,6 +105,38 @@ export declare function generate_jwt_token(
   options?: Record<string, unknown>
 ): Promise<string>;
 
+export interface WebhookAuthenticationResult {
+  isValid: boolean;
+  duration?: number;
+  message?: string;
+  requestId?: string;
+  error?: { message?: string; code?: string; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+export declare function authenticate_webhook(
+  payload: string,
+  signatureHexOfPayload: string,
+  timestamp: number | string,
+  serverPublicKeyBase64url: string
+): Promise<WebhookAuthenticationResult>;
+
+export declare function parseRoditJwtDurationSeconds(
+  metadata: { jwt_duration?: string | number } | null | undefined
+): number;
+
+export declare function resolveSessionExpirationUnix(
+  peer_rodit: unknown,
+  own_rodit: unknown,
+  nowUnixSeconds: number
+): Promise<number>;
+
+export declare function resolveCredentialExpirationUnix(
+  nowUnixSeconds: number,
+  sessionExpirationUnix: number,
+  own_rodit: unknown
+): number;
+
 export declare const authenticate_apicall: RequestHandler;
 export declare const authenticate_logout: RequestHandler;
 export declare const validatepermissions: RequestHandler;
@@ -120,12 +152,16 @@ export interface WebhookHandlerModule {
   send_webhook: (...args: unknown[]) => Promise<unknown>;
   extractWebhookSignerKey: (...args: unknown[]) => string | null | undefined;
   extractWebhookSessionId: (...args: unknown[]) => string | null | undefined;
+  WebhookEventHandlerFactory: new (...args: unknown[]) => unknown;
   [key: string]: unknown;
 }
 
 export declare const webhookHandler: WebhookHandlerModule;
 export declare const extractWebhookSignerKey: WebhookHandlerModule["extractWebhookSignerKey"];
 export declare const extractWebhookSessionId: WebhookHandlerModule["extractWebhookSessionId"];
+export declare const createWebhookHandler: WebhookHandlerModule["createWebhookHandler"];
+export declare const processWebhookEvent: WebhookHandlerModule["processWebhookEvent"];
+export declare const WebhookEventHandlerFactory: WebhookHandlerModule["WebhookEventHandlerFactory"];
 
 export declare const logger: unknown;
 export declare const stateManager: unknown;

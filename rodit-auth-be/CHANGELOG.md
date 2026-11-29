@@ -2,6 +2,26 @@
 
 All notable changes to `@rodit/rodit-auth-be` are documented here.
 
+## [10.1.2] — 2026-11-29
+
+### Fixed
+
+- **NEAR RPC 429 backoff:** `fetchNearRpc` retries the same URL up to
+  `NEAR_RPC_429_MAX_RETRIES` (default **2**) with `Retry-After` or exponential
+  backoff before switching to the one alternate. Avoids immediate archival →
+  pruned FastNear fallthrough that produced false tip misses (`UNKNOWN_BLOCK`).
+
+## [10.1.1] — 2026-11-29
+
+### Added
+
+- **Public exports:** restore `authenticate_webhook` and JWT session/credential
+  duration helpers (`parseRoditJwtDurationSeconds`, `resolveSessionExpirationUnix`,
+  `resolveCredentialExpirationUnix`) on the package root. Re-export webhook
+  factory helpers (`createWebhookHandler`, `processWebhookEvent`,
+  `WebhookEventHandlerFactory`) at top level for parity with `extractWebhook*`.
+  No behavior change — export surface only.
+
 ## [10.1.0] — 2026-11-29
 
 ### Added

@@ -30,11 +30,26 @@ function getNearRpcUrl() {
 }
 
 const DEFAULT_NEAR_RPC_TIMEOUT_MS = 5000;
+const DEFAULT_NEAR_RPC_429_MAX_RETRIES = 2;
+const DEFAULT_NEAR_RPC_429_BASE_DELAY_MS = 1000;
+const DEFAULT_NEAR_RPC_429_MAX_DELAY_MS = 8000;
 
 function getNearRpcTimeoutMs() {
   const raw = config.get("NEAR_RPC_TIMEOUT", DEFAULT_NEAR_RPC_TIMEOUT_MS);
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_NEAR_RPC_TIMEOUT_MS;
+}
+
+function getNearRpc429MaxRetries() {
+  const raw = config.get(
+    "NEAR_RPC_429_MAX_RETRIES",
+    DEFAULT_NEAR_RPC_429_MAX_RETRIES
+  );
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return DEFAULT_NEAR_RPC_429_MAX_RETRIES;
+  }
+  return Math.min(Math.floor(parsed), 5);
 }
 
 /** Alternate RPC URL from SDK defaults (allowed-fallback-standard: one primary + one alternate). */
@@ -48,6 +63,30 @@ function getNearRpcAlternateUrl(primaryRpcUrl = getNearRpcUrl()) {
 
 function isRpcEndpointFailureStatus(status) {
   return status === 429 || status >= 500;
+}
+
+function sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Delay before retrying the same URL after HTTP 429.
+ * Honors Retry-After (seconds) when present; otherwise exponential backoff.
+ */
+function nearRpc429DelayMs(response, attemptIndex) {
+  const retryAfter = response?.headers?.get?.("Retry-After");
+  if (retryAfter != null && String(retryAfter).trim() !== "") {
+    const asSeconds = Number(retryAfter);
+    if (Number.isFinite(asSeconds) && asSeconds >= 0) {
+      return Math.min(
+        asSeconds * 1000,
+        DEFAULT_NEAR_RPC_429_MAX_DELAY_MS
+      );
+    }
+  }
+  const exp =
+    DEFAULT_NEAR_RPC_429_BASE_DELAY_MS * Math.pow(2, Math.max(0, attemptIndex));
+  return Math.min(exp, DEFAULT_NEAR_RPC_429_MAX_DELAY_MS);
 }
 
 /**
@@ -72,10 +111,11 @@ async function fetchWithDeadline(url, options, timeoutMs) {
 
 /**
  * One NEAR RPC POST: configured primary with deadline, then at most one alternate.
- * Logs the switch with cause fields (silent fallback forbidden).
+ * HTTP 429 on a URL is retried on the same endpoint (backoff / Retry-After) before
+ * switching. Logs the switch with cause fields (silent fallback forbidden).
  *
  * @param {object|string} jsonBody - JSON-RPC body object or already-stringified body
- * @param {{ operation?: string, requestId?: string, primaryRpcUrl?: string, fallbackRpcUrl?: string|null, timeoutMs?: number }} [options]
+ * @param {{ operation?: string, requestId?: string, primaryRpcUrl?: string, fallbackRpcUrl?: string|null, timeoutMs?: number, max429Retries?: number }} [options]
  * @returns {Promise<Response>}
  */
 async function fetchNearRpc(jsonBody, options = {}) {
@@ -87,6 +127,10 @@ async function fetchNearRpc(jsonBody, options = {}) {
       ? options.fallbackRpcUrl
       : getNearRpcAlternateUrl(primaryRpcUrl);
   const timeoutMs = options.timeoutMs || getNearRpcTimeoutMs();
+  const max429Retries =
+    options.max429Retries !== undefined
+      ? Math.max(0, Number(options.max429Retries) || 0)
+      : getNearRpc429MaxRetries();
   const body =
     typeof jsonBody === "string" ? jsonBody : JSON.stringify(jsonBody);
   const candidates = [...new Set([primaryRpcUrl, fallbackRpcUrl].filter(Boolean))];
@@ -95,92 +139,118 @@ async function fetchNearRpc(jsonBody, options = {}) {
   for (let i = 0; i < candidates.length; i++) {
     const rpcUrl = candidates[i];
     const usingAlternate = i > 0;
-    try {
-      const response = await fetchWithDeadline(
-        rpcUrl,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body
-        },
-        timeoutMs
-      );
+    let rateLimitAttempt = 0;
 
-      if (isRpcEndpointFailureStatus(response.status) && i < candidates.length - 1) {
-        logger.warnWithContext("NEAR RPC primary endpoint failed; trying alternate", {
-          component: "BlockchainService",
-          operation,
-          sourceId: "BlockchainService.fetchNearRpc",
-          requestId,
-          result: "source_error",
-          resultText: `HTTP ${response.status} from ${rpcUrl}`,
-          primaryRpcUrl,
-          failedRpcUrl: rpcUrl,
-          alternateRpcUrl: candidates[i + 1],
-          statusCode: response.status
-        });
-        lastError = new Error(`NEAR RPC HTTP ${response.status} from ${rpcUrl}`);
-        continue;
-      }
-
-      if (usingAlternate) {
-        logger.warnWithContext("NEAR RPC using alternate endpoint", {
-          component: "BlockchainService",
-          operation,
-          sourceId: "BlockchainService.fetchNearRpc",
-          requestId,
-          result: "success",
-          resultText: `primary unavailable; using ${rpcUrl}`,
-          primaryRpcUrl,
-          selectedRpcUrl: rpcUrl
-        });
-      }
-
-      return response;
-    } catch (err) {
-      const timedOut = err && err.name === "AbortError";
-      const resultText = timedOut
-        ? `deadline expired after ${timeoutMs}ms`
-        : err instanceof Error
-          ? err.message
-          : String(err);
-
-      if (i < candidates.length - 1) {
-        logger.warnWithContext("NEAR RPC primary call failed; trying alternate", {
-          component: "BlockchainService",
-          operation,
-          sourceId: "BlockchainService.fetchNearRpc",
-          requestId,
-          result: "source_error",
-          resultText,
-          primaryRpcUrl,
-          failedRpcUrl: rpcUrl,
-          alternateRpcUrl: candidates[i + 1],
-          timedOut
-        });
-        lastError = err;
-        continue;
-      }
-
-      logger.errorWithContext(
-        "NEAR RPC call failed",
-        {
-          component: "BlockchainService",
-          operation,
-          sourceId: "BlockchainService.fetchNearRpc",
-          requestId,
-          result: "source_error",
-          resultText,
+    while (true) {
+      try {
+        const response = await fetchWithDeadline(
           rpcUrl,
-          timedOut
-        },
-        err instanceof Error ? err : null
-      );
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body
+          },
+          timeoutMs
+        );
 
-      if (timedOut) {
-        throw new Error(`NEAR RPC timed out after ${timeoutMs}ms (${rpcUrl})`);
+        if (response.status === 429 && rateLimitAttempt < max429Retries) {
+          const waitMs = nearRpc429DelayMs(response, rateLimitAttempt);
+          logger.warnWithContext("NEAR RPC rate-limited; retrying same endpoint", {
+            component: "BlockchainService",
+            operation,
+            sourceId: "BlockchainService.fetchNearRpc",
+            requestId,
+            result: "source_error",
+            resultText: `HTTP 429 from ${rpcUrl}; retry ${rateLimitAttempt + 1}/${max429Retries} after ${waitMs}ms`,
+            primaryRpcUrl,
+            failedRpcUrl: rpcUrl,
+            statusCode: 429,
+            retryAttempt: rateLimitAttempt + 1,
+            max429Retries,
+            waitMs
+          });
+          rateLimitAttempt += 1;
+          await sleepMs(waitMs);
+          continue;
+        }
+
+        if (isRpcEndpointFailureStatus(response.status) && i < candidates.length - 1) {
+          logger.warnWithContext("NEAR RPC primary endpoint failed; trying alternate", {
+            component: "BlockchainService",
+            operation,
+            sourceId: "BlockchainService.fetchNearRpc",
+            requestId,
+            result: "source_error",
+            resultText: `HTTP ${response.status} from ${rpcUrl}`,
+            primaryRpcUrl,
+            failedRpcUrl: rpcUrl,
+            alternateRpcUrl: candidates[i + 1],
+            statusCode: response.status,
+            rateLimitAttempts: rateLimitAttempt
+          });
+          lastError = new Error(`NEAR RPC HTTP ${response.status} from ${rpcUrl}`);
+          break;
+        }
+
+        if (usingAlternate) {
+          logger.warnWithContext("NEAR RPC using alternate endpoint", {
+            component: "BlockchainService",
+            operation,
+            sourceId: "BlockchainService.fetchNearRpc",
+            requestId,
+            result: "success",
+            resultText: `primary unavailable; using ${rpcUrl}`,
+            primaryRpcUrl,
+            selectedRpcUrl: rpcUrl
+          });
+        }
+
+        return response;
+      } catch (err) {
+        const timedOut = err && err.name === "AbortError";
+        const resultText = timedOut
+          ? `deadline expired after ${timeoutMs}ms`
+          : err instanceof Error
+            ? err.message
+            : String(err);
+
+        if (i < candidates.length - 1) {
+          logger.warnWithContext("NEAR RPC primary call failed; trying alternate", {
+            component: "BlockchainService",
+            operation,
+            sourceId: "BlockchainService.fetchNearRpc",
+            requestId,
+            result: "source_error",
+            resultText,
+            primaryRpcUrl,
+            failedRpcUrl: rpcUrl,
+            alternateRpcUrl: candidates[i + 1],
+            timedOut
+          });
+          lastError = err;
+          break;
+        }
+
+        logger.errorWithContext(
+          "NEAR RPC call failed",
+          {
+            component: "BlockchainService",
+            operation,
+            sourceId: "BlockchainService.fetchNearRpc",
+            requestId,
+            result: "source_error",
+            resultText,
+            rpcUrl,
+            timedOut
+          },
+          err instanceof Error ? err : null
+        );
+
+        if (timedOut) {
+          throw new Error(`NEAR RPC timed out after ${timeoutMs}ms (${rpcUrl})`);
+        }
+        throw err;
       }
-      throw err;
     }
   }
 
@@ -2095,8 +2165,8 @@ async function resolveHealthyNearRpcUrl(options = {}) {
 }
 
 /**
- * NEAR RPC fetch with deadline and one alternate (allowed-fallback-standard).
- * Retained export name for callers; no multi-retry loop.
+ * NEAR RPC fetch with deadline, same-URL 429 backoff, and one alternate
+ * (allowed-fallback-standard). Retained export name for callers.
  *
  * @param {string} url - Primary RPC URL
  * @param {RequestInit} options - Fetch options (body used for the RPC POST)

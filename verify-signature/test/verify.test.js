@@ -168,6 +168,87 @@ describe("apiChallenge offline verify", () => {
   });
 });
 
+describe("verify-rpc archival-first tip defaults", () => {
+  const {
+    ensureNearEnv,
+    tipRpcFetchOptions,
+    isPrunedNearRpcUrl,
+    resolveTip,
+    DEFAULT_ARCHIVAL_NEAR_RPC_URL
+  } = require("../lib/verify-rpc");
+
+  it("defaults NEAR_RPC_URL to archival when unset", () => {
+    const prevRpc = process.env.NEAR_RPC_URL;
+    const prevContract = process.env.NEAR_CONTRACT_ID;
+    try {
+      delete process.env.NEAR_RPC_URL;
+      process.env.NEAR_CONTRACT_ID = "genaaaa-identyclaw-com.near";
+      const { rpc } = ensureNearEnv();
+      assert.equal(rpc, DEFAULT_ARCHIVAL_NEAR_RPC_URL);
+      assert.equal(process.env.NEAR_RPC_URL, DEFAULT_ARCHIVAL_NEAR_RPC_URL);
+    } finally {
+      if (prevRpc === undefined) delete process.env.NEAR_RPC_URL;
+      else process.env.NEAR_RPC_URL = prevRpc;
+      if (prevContract === undefined) delete process.env.NEAR_CONTRACT_ID;
+      else process.env.NEAR_CONTRACT_ID = prevContract;
+    }
+  });
+
+  it("requires NEAR_CONTRACT_ID and documents genaaaa contract", () => {
+    const prevContract = process.env.NEAR_CONTRACT_ID;
+    try {
+      delete process.env.NEAR_CONTRACT_ID;
+      process.env.NEAR_RPC_URL = DEFAULT_ARCHIVAL_NEAR_RPC_URL;
+      assert.throws(
+        () => ensureNearEnv(),
+        /NEAR_CONTRACT_ID is required.*genaaaa-identyclaw-com\.near/
+      );
+    } finally {
+      if (prevContract === undefined) delete process.env.NEAR_CONTRACT_ID;
+      else process.env.NEAR_CONTRACT_ID = prevContract;
+    }
+  });
+
+  it("forces archival primary and disables pruned fallback for tip", () => {
+    assert.equal(isPrunedNearRpcUrl("https://rpc.mainnet.fastnear.com"), true);
+    const prev = process.env.NEAR_RPC_URL;
+    try {
+      process.env.NEAR_RPC_URL = "https://rpc.mainnet.fastnear.com";
+      assert.deepEqual(tipRpcFetchOptions(), {
+        primaryRpcUrl: DEFAULT_ARCHIVAL_NEAR_RPC_URL,
+        fallbackRpcUrl: null
+      });
+    } finally {
+      if (prev === undefined) delete process.env.NEAR_RPC_URL;
+      else process.env.NEAR_RPC_URL = prev;
+    }
+  });
+
+  it("does not treat pruned UNKNOWN_BLOCK path: tip fetch uses archival + null fallback", async () => {
+    const prev = process.env.NEAR_RPC_URL;
+    process.env.NEAR_RPC_URL = "https://rpc.mainnet.fastnear.com";
+    const calls = [];
+    const fake = {
+      async fetchNearRpc(_body, options) {
+        calls.push(options);
+        return {
+          result: { header: { hash: "RealTip", height: 42 } }
+        };
+      }
+    };
+    try {
+      const tip = await resolveTip("RealTip", fake);
+      assert.equal(tip.exists, true);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].primaryRpcUrl, DEFAULT_ARCHIVAL_NEAR_RPC_URL);
+      assert.equal(calls[0].fallbackRpcUrl, null);
+    } finally {
+      if (prev === undefined) delete process.env.NEAR_RPC_URL;
+      else process.env.NEAR_RPC_URL = prev;
+    }
+  });
+});
+
 describe("verifyFileViaRpc current-then-historic", () => {
   const { verifyFileViaRpc } = require("../lib/verify-rpc");
 

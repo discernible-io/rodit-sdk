@@ -1,6 +1,6 @@
 # @rodit/verify-signature
 
-**Version:** 0.2.0 · Depends on `@rodit/rodit-auth-be` **^10.1.0** for `--rpc` chain reads + historic publickey. · **License:** AGPL-3.0-only · **Node:** >=20
+**Version:** 0.2.1 · Depends on `@rodit/rodit-auth-be` **^10.1.2** for `--rpc` chain reads + historic publickey. · **License:** AGPL-3.0-only · **Node:** >=20
 
 ```bash
 npx @rodit/verify-signature report --path ./doc.pdf --sig ./doc.filesign.json
@@ -39,8 +39,12 @@ After local verify:
 2. Bind `roditId` → **current** Passport `owner_id` key via NEAR RPC (must equal `package.publicKey`).
 3. Only if current key mismatches and the envelope has `blockHash`: historic bind via `GET /api/publickey/rodit_token?token_id=&block_id=` (same `--rpc` UX).
 
+Tip checks need an **archival** (or other long-retention) RPC. FastNear and `rpc.mainnet.near.org` are **pruned** (~1 day): `UNKNOWN_BLOCK` there is not proof the tip is missing. This client defaults to archival and **does not** fall tip `get-block` through to a pruned alternate after a 429.
+
 ```bash
-export NEAR_RPC_URL="https://rpc.mainnet.fastnear.com"
+# NEAR_RPC_URL defaults to archival if unset; set explicitly if you prefer:
+export NEAR_RPC_URL="https://archival-rpc.mainnet.near.org"
+# Required — IdentyClaw Passport contract (mainnet):
 export NEAR_CONTRACT_ID="genaaaa-identyclaw-com.near"
 
 npx @rodit/verify-signature report --path ./doc.pdf --sig ./pkg.json --rpc
@@ -74,9 +78,10 @@ npx @rodit/verify-signature report --path ./doc.pdf --sig ./pkg.json --rpc
 | --- | --- |
 | `IDENTYCLAW_BASE_URL` | `https://api.identyclaw.com` (hmac / api-pubkey helpers) |
 | `IDENTYCLAW_API_BASE` | auth-be config for historic `api_fetchpublickeybytes` (default same host) |
-| `NEAR_RPC_URL` | Required with `--rpc` |
-| `NEAR_CONTRACT_ID` | Required with `--rpc` |
-| `NEAR_RPC_TIMEOUT` | optional (ms; auth-be default) |
+| `NEAR_RPC_URL` | Default `https://archival-rpc.mainnet.near.org` with `--rpc`. Tip `get-block` always uses archival (or another non-pruned URL you set); pruned FastNear is not used as a tip fallback. |
+| `NEAR_CONTRACT_ID` | **Required** with `--rpc`. IdentyClaw mainnet Passport contract: `genaaaa-identyclaw-com.near` |
+| `NEAR_RPC_TIMEOUT` | optional (ms; auth-be default **5000**) |
+| `NEAR_RPC_429_MAX_RETRIES` | optional; same-URL retries on HTTP 429 before any alternate (auth-be default **2**) |
 
 ## Library
 

@@ -4,7 +4,7 @@ Node.js / Express SDK for RODiT-based mutual authentication, authorization, sess
 
 **npm:** [https://www.npmjs.com/package/@rodit/rodit-auth-be](https://www.npmjs.com/package/@rodit/rodit-auth-be)  
 **Monorepo:** [discernible-io/rodit-sdk](https://github.com/discernible-io/rodit-sdk) (this directory)  
-**Version:** 10.1.0 · **License:** AGPL-3.0-only · **Author:** Discernible IO · **Node:** >=20
+**Version:** 10.1.2 · **License:** AGPL-3.0-only · **Author:** Discernible IO · **Node:** >=20
 
 ```bash
 npm install @rodit/rodit-auth-be
@@ -46,7 +46,7 @@ Browser and wallet clients for these APIs use the companion package [`@rodit/rod
 
 **Login `POST /api/login`:** Use **`accountid`** or **`roditid`** (exactly one non-empty), exactly one of **`timestamp`** or **`timestamp_iso`**, and **`base64url_signature`**. Sign UTF-8 bytes of `identifier + timestamp_iso` (legacy) or `identifier + timestamp_iso + nonce` when a challenge `nonce` is present. Reject deprecated keys such as **`signature`** and **`account_id`**. Challenges older than `API_DEFAULT_OPTIONS.TIMESTAMP_MAX_AGE` (default **300** seconds) are rejected. See [CHANGELOG.md](./CHANGELOG.md) and [TODO.md](./TODO.md) (CC-0001 residual: nonce still optional on the wire until hosts require it).
 
-**Current release (10.1.x):** See [CHANGELOG.md](./CHANGELOG.md) for **10.1.0** (`api_fetchpublickeybytes` historic Passport lookup), **10.0.5** (TypeScript entry types + package metadata), **10.0.4** (anchored permission globs in `isOperationPermitted`), **10.0.3** (AGPL-3.0-only), **10.0.2** (NEAR RPC deadlines + one logged alternate), **10.0.1** (dead-code scrub), **10.0.0** (JWT peer re-verification no longer re-applies login challenge max-age to `iat`).
+**Current release (10.1.x):** See [CHANGELOG.md](./CHANGELOG.md) for **10.1.2** (NEAR RPC same-URL 429 backoff before alternate), **10.1.1** (restored public barrel exports for webhook auth + JWT session/credential duration helpers; webhook factory helpers dual-exported at top level), **10.1.0** (`api_fetchpublickeybytes` historic Passport lookup), **10.0.5** (TypeScript entry types + package metadata), **10.0.4** (anchored permission globs in `isOperationPermitted`), **10.0.3** (AGPL-3.0-only), **10.0.2** (NEAR RPC deadlines + one logged alternate), **10.0.1** (dead-code scrub), **10.0.0** (JWT peer re-verification no longer re-applies login challenge max-age to `iat`).
 
 **Earlier:** Federated `login_server({ apiEndpoint })` (same SR/CR family), webhook SSRF controls, `enforceRateLimitFromClaims()` — also in [CHANGELOG.md](./CHANGELOG.md).
 
@@ -1317,14 +1317,17 @@ export NEAR_CREDENTIALS_JSON_B64=<base64-of-credentials-json>
 export NEAR_CONTRACT_ID=discernible-io.near
 export NEAR_RPC_URL=https://rpc.mainnet.fastnear.com
 export NEAR_RPC_TIMEOUT=5000         # milliseconds (1000–60000); AbortController deadline per RPC POST
+export NEAR_RPC_429_MAX_RETRIES=2    # same-URL retries after HTTP 429 before the one alternate
 export NEAR_RPC_CACHE_TTL=5000       # milliseconds
 ```
 
 #### NEAR RPC deadlines and fallback
 
-Every outbound NEAR RPC POST uses `NEAR_RPC_TIMEOUT` (default **5000** ms from `FALLBACK_DEFAULTS`). On timeout, network failure, HTTP 429, or HTTP ≥500, the SDK tries **at most one** alternate URL: `FALLBACK_DEFAULTS.NEAR_RPC_URL` (`https://rpc.mainnet.fastnear.com`) when it differs from the configured primary. The switch is logged with cause fields (`operation`, `sourceId`, `result: source_error`, `resultText`). There is no multi-retry loop on the same URL.
+Every outbound NEAR RPC POST uses `NEAR_RPC_TIMEOUT` (default **5000** ms from `FALLBACK_DEFAULTS`). On **HTTP 429**, the same URL is retried up to `NEAR_RPC_429_MAX_RETRIES` times (default **2**) with `Retry-After` or exponential backoff before any alternate. On timeout, network failure, exhausted 429 retries, or HTTP ≥500, the SDK tries **at most one** alternate URL: `FALLBACK_DEFAULTS.NEAR_RPC_URL` (`https://rpc.mainnet.fastnear.com`) when it differs from the configured primary. The switch is logged with cause fields (`operation`, `sourceId`, `result: source_error`, `resultText`).
 
-Helpers (also on `blockchainService`): `fetchNearRpc`, `fetchWithDeadline`, `healthCheckRPC`, `resolveHealthyNearRpcUrl`. Exported name `fetchWithRetry` is a compatibility wrapper over the same primary-then-alternate path (not exponential retries).
+**Tip / historic block reads:** public FastNear is pruned (~1 day). Prefer an archival primary (e.g. `https://archival-rpc.mainnet.near.org`) when looking up older `blockHash` values; `@rodit/verify-signature --rpc` defaults tip checks to archival and disables pruned fallback for `get-block`. For IdentyClaw Passport state, set `NEAR_CONTRACT_ID=genaaaa-identyclaw-com.near`.
+
+Helpers (also on `blockchainService`): `fetchNearRpc`, `fetchWithDeadline`, `healthCheckRPC`, `resolveHealthyNearRpcUrl`. Exported name `fetchWithRetry` is a compatibility wrapper over the same primary → 429 backoff → one alternate path.
 
 #### Session Management
 ```bash
@@ -2510,12 +2513,19 @@ const {
   createLoginTimestampChallenge, // { timestamp, timestamp_iso, nonce } for GET /api/login/timestamp
   validate_jwt_token_be, // JWT validation
   generate_jwt_token,    // JWT generation
+  parseRoditJwtDurationSeconds, // Parse metadata.jwt_duration with SDK fallback
+  resolveSessionExpirationUnix, // Session expiration policy (ttl/not_after/jwt_duration)
+  resolveCredentialExpirationUnix, // Access credential exp capped by session end
   normalizeUrlWithoutPort,     // URL compare helper (strip port)
   isNonEmptyUrlClaim,          // federated claim present & non-empty
   isFederatedRoditLogin,       // peer vs own subject URL differs
   validateFederatedLoginTarget, // client MITM check after JWT crypto
   validatepermissions,   // Permission middleware
   webhookHandler,        // Webhook handler
+  authenticate_webhook,  // Programmatic webhook signature/timestamp verification
+  createWebhookHandler,  // Top-level alias of webhookHandler.createWebhookHandler
+  processWebhookEvent,   // Top-level alias of webhookHandler.processWebhookEvent
+  WebhookEventHandlerFactory, // Top-level alias of webhookHandler.WebhookEventHandlerFactory
   versioningMiddleware,  // API versioning
   loggingmw,             // Logging middleware
   ratelimitmw,           // Rate limiting middleware

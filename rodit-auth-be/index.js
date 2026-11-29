@@ -33,7 +33,12 @@ const {
   isNonEmptyUrlClaim,
   isFederatedRoditLogin,
   validateFederatedLoginTarget,
+  parseRoditJwtDurationSeconds,
+  resolveSessionExpirationUnix,
+  resolveCredentialExpirationUnix,
 } = require('./lib/auth/tokenservice');
+
+const { authenticate_webhook } = require('./lib/auth/authentication');
 
 const validatepermissions = require('./lib/middleware/validatepermissionsmw');
 const { sessionManager } = require('./lib/auth/sessionmanager');
@@ -2056,10 +2061,20 @@ module.exports = {
   validateFederatedLoginTarget,
   validatepermissions,
   webhookHandler,
+  // Programmatic webhook verify (same crypto as webhook middleware)
+  authenticate_webhook,
+  // JWT session / credential duration helpers (same rules as token mint)
+  parseRoditJwtDurationSeconds,
+  resolveSessionExpirationUnix,
+  resolveCredentialExpirationUnix,
   // Webhook identity + session helpers (key travels with the webhook; trust is
   // established by binding the verified signer to a session opened at login)
   extractWebhookSignerKey: webhookHandler.extractWebhookSignerKey,
   extractWebhookSessionId: webhookHandler.extractWebhookSessionId,
+  // Webhook factory helpers (also on webhookHandler.*)
+  createWebhookHandler: webhookHandler.createWebhookHandler,
+  processWebhookEvent: webhookHandler.processWebhookEvent,
+  WebhookEventHandlerFactory: webhookHandler.WebhookEventHandlerFactory,
   versioningMiddleware,
   loggingmw,
   ratelimitmw,

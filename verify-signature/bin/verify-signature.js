@@ -24,10 +24,16 @@ Verify paths:
             envelope has blockHash, retry historic bind via
             GET /api/publickey/rodit_token?block_id=
 
-RPC env (required with --rpc):
-  NEAR_RPC_URL          e.g. https://rpc.mainnet.fastnear.com
-  NEAR_CONTRACT_ID      e.g. genaaaa-identyclaw-com.near
-  NEAR_RPC_TIMEOUT      optional milliseconds
+RPC env (with --rpc):
+  NEAR_RPC_URL          default https://archival-rpc.mainnet.near.org
+                        (archival-first; tip get-block needs history.
+                        FastNear / rpc.mainnet.near.org are pruned ~1 day —
+                        do not use them alone for --rpc tip checks.)
+  NEAR_CONTRACT_ID      required — IdentyClaw mainnet:
+                        genaaaa-identyclaw-com.near
+  NEAR_RPC_TIMEOUT      optional ms (auth-be deadline; default 5000)
+  NEAR_RPC_429_MAX_RETRIES  optional same-URL 429 retries before alternate
+                            (auth-be; default 2)
 
 API env (optional helpers):
   IDENTYCLAW_BASE_URL   default https://api.identyclaw.com (hmac / api-pubkey)
