@@ -11,6 +11,7 @@ const PACKAGE_JSON_PATHS = [
   "rodit-auth-be/package.json",
   "rodit-auth-fe/package.json",
   "verify-hola/package.json",
+  "verify-signature/package.json",
 ];
 
 function npmView(spec, field) {
