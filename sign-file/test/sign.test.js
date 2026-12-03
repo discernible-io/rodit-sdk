@@ -18,7 +18,9 @@ const {
   validateSha256Hex,
   FILESIGN_PROFILE,
   DEFAULT_ISSUER_NETWORK,
-  DEFAULT_PASSPORT_CONTRACT_ID
+  DEFAULT_PASSPORT_CONTRACT_ID,
+  effectiveClaimType,
+  normalizeClaim
 } = require("../lib/sign");
 
 function tmpFile(name, contents, encoding = "utf8") {
@@ -56,6 +58,38 @@ describe("hashFile", () => {
   });
 });
 
+describe("claim", () => {
+  it("absence means authorship", () => {
+    assert.equal(effectiveClaimType({}), "authorship");
+    assert.equal(normalizeClaim(undefined), undefined);
+  });
+
+  it("accepts witness and embeds optional quorum fields", () => {
+    const envelope = buildEnvelope({
+      roditId: "abcdefghijkl",
+      addressee: "MUNDO",
+      timestamp: "2026-01-01T00:00:00.000Z",
+      noncetsHex: "AA".repeat(16),
+      blockHash: "tipHash",
+      blockTime: "2026-01-01T00:00:00.400Z",
+      quorum: ["ntp_a", "near"],
+      likely_time_difference_ms: 40,
+      apiHashChallenge: "sig",
+      claim: { type: "witness" },
+      hash: "ab".repeat(32),
+      mode: "prehash",
+      issuer: buildIssuer({ apiBaseUrl: "https://api.identyclaw.com" })
+    });
+    assert.equal(envelope.claim.type, "witness");
+    assert.deepEqual(envelope.quorum, ["ntp_a", "near"]);
+    assert.equal(effectiveClaimType(envelope), "witness");
+  });
+
+  it("rejects unknown claim.type", () => {
+    assert.throws(() => normalizeClaim({ type: "nope" }), /claim.type/);
+  });
+});
+
 describe("signEnvelope", () => {
   it("round-trips with a random key", () => {
     const kp = nacl.sign.keyPair();
@@ -71,6 +105,7 @@ describe("signEnvelope", () => {
     });
     const signed = signEnvelope(envelope, kp.secretKey);
     assert.equal(signed.envelope.profile, FILESIGN_PROFILE);
+    assert.equal(effectiveClaimType(signed.envelope), "authorship");
     assert.deepEqual(signed.envelope.issuer, {
       apiBaseUrl: "https://api.identyclaw.com",
       network: DEFAULT_ISSUER_NETWORK,

@@ -17,7 +17,10 @@ const {
   verifyPackage,
   verifyFile,
   verifyApiChallenge,
+  verifyApiHashChallenge,
   apiChallengeMessage,
+  apiHashChallengeMessage,
+  effectiveClaimType,
   resolveVerifyBaseUrl,
   normalizeMode,
   validateSha256Hex,
@@ -117,6 +120,76 @@ describe("round-trip sign/verify with mock watermark", () => {
     const ok = verifyPackage({ package: signed, hash });
     assert.equal(ok.verified, true);
     assert.equal(ok.mode, "prehash");
+  });
+});
+
+describe("claim and apiHashChallenge", () => {
+  it("defaults claim to authorship when absent", () => {
+    const agentKp = nacl.sign.keyPair();
+    const hash = crypto.createHash("sha256").update("x").digest("hex");
+    const envelope = buildEnvelope({
+      roditId: "abcdefghijkl",
+      addressee: "MUNDO",
+      timestamp: "2026-11-28T12:00:00.000Z",
+      noncetsHex: "D".repeat(32),
+      hash,
+      mode: "raw"
+    });
+    const signed = signEnvelope(envelope, agentKp.secretKey);
+    const report = verifyPackage({ package: signed, hash });
+    assert.equal(report.verified, true);
+    assert.equal(report.claimType, "authorship");
+    assert.equal(effectiveClaimType(signed.envelope), "authorship");
+  });
+
+  it("verifies apiHashChallenge message", () => {
+    const apiKp = nacl.sign.keyPair();
+    const hash = "ab".repeat(32);
+    const timestamp = "2026-11-28T12:00:00.000Z";
+    const blockHash = "Tip";
+    const blockTime = "2026-11-28T12:00:00.400Z";
+    const msg = new TextEncoder().encode(
+      apiHashChallengeMessage({ blockHash, blockTime, timestamp, hash })
+    );
+    const sig = nacl.sign.detached(msg, apiKp.secretKey);
+    const apiHashChallenge = Buffer.from(sig)
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
+    const apiPublicKey = Buffer.from(apiKp.publicKey)
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
+    const ch = verifyApiHashChallenge({
+      apiHashChallenge,
+      blockHash,
+      blockTime,
+      timestamp,
+      hash,
+      apiPublicKey
+    });
+    assert.equal(ch.valid, true);
+
+    const agentKp = nacl.sign.keyPair();
+    const envelope = buildEnvelope({
+      roditId: "abcdefghijkl",
+      addressee: "MUNDO",
+      timestamp,
+      blockHash,
+      blockTime,
+      noncetsHex: "E".repeat(32),
+      apiHashChallenge,
+      claim: { type: "witness" },
+      hash,
+      mode: "prehash"
+    });
+    const signed = signEnvelope(envelope, agentKp.secretKey);
+    const report = verifyPackage({ package: signed, hash, apiPublicKey });
+    assert.equal(report.verified, true);
+    assert.equal(report.claimType, "witness");
+    assert.equal(report.challengePath, "apiHashChallenge");
   });
 });
 

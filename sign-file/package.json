@@ -1,7 +1,7 @@
 {
   "name": "@rodit/sign-file",
-  "version": "0.1.1",
-  "description": "Create IdentyClaw identyclaw.filesign.v1 detached packages (CLI and library; local Ed25519 + holanonce watermark)",
+  "version": "0.2.0",
+  "description": "Create IdentyClaw identyclaw.filesign.v1 detached packages (CLI and library; local Ed25519 + holanonce/sign-hash; optional claim types)",
   "license": "AGPL-3.0-only",
   "type": "commonjs",
   "main": "lib/sign.js",

@@ -12,21 +12,30 @@ const {
   FILESIGN_PROFILE,
   HASH_ALG,
   MODES,
+  CLAIM_TYPES,
   DEFAULT_ISSUER_NETWORK,
   DEFAULT_PASSPORT_CONTRACT_ID,
   normalizeMode,
   validateSha256Hex,
   normalizeIssuer,
   buildIssuer,
+  normalizeClaim,
+  effectiveClaimType,
   buildEnvelope,
   envelopeSigningBytes,
   signEnvelope,
   apiChallengeMessage,
+  apiHashChallengeMessage,
   toBase64Url,
   fromBase64Url
 } = require("./envelope");
 const { hashFile } = require("./hash");
-const { DEFAULT_BASE, defaultBaseUrl, fetchHolanonce } = require("./holanonce");
+const {
+  DEFAULT_BASE,
+  defaultBaseUrl,
+  fetchHolanonce,
+  fetchSignHash
+} = require("./holanonce");
 const { canonicalize, parseCanonicalJson } = require("./jcs");
 
 function allowLegacyWatermark(explicit) {
@@ -73,6 +82,9 @@ async function signFile({
   soleControl = true,
   allowLegacy = null,
   watermark: suppliedWatermark = null,
+  /** When true, mint via POST /api/filesign/sign-hash (WITNESS-friendly). */
+  useSignHash = false,
+  claim = null,
   issuer: issuerOverride = null,
   network = null,
   passportContractId = null
@@ -115,10 +127,14 @@ async function signFile({
   let watermark = suppliedWatermark;
   if (!watermark) {
     try {
-      watermark = await fetchHolanonce({ baseUrl, jwt });
+      if (useSignHash || effectiveClaimType({ claim }) === "witness") {
+        watermark = await fetchSignHash({ baseUrl, jwt, hash });
+      } else {
+        watermark = await fetchHolanonce({ baseUrl, jwt });
+      }
     } catch (err) {
       throw new Error(
-        `Holanonce fetch failed (refuse sign): ${err.message || String(err)}`
+        `Issuance fetch failed (refuse sign): ${err.message || String(err)}`
       );
     }
   }
@@ -151,8 +167,13 @@ async function signFile({
     addressee,
     timestamp: watermark.timestamp,
     blockHash: watermark.blockHash,
+    blockTime: watermark.blockTime,
     noncetsHex: watermark.noncetsHex,
     apiChallenge: watermark.apiChallenge,
+    apiHashChallenge: watermark.apiHashChallenge,
+    quorum: watermark.quorum,
+    likely_time_difference_ms: watermark.likely_time_difference_ms,
+    claim,
     hash,
     mode: contentMode,
     filename: filename || (resolvedPath ? path.basename(resolvedPath) : undefined),
@@ -175,7 +196,9 @@ async function signFile({
       algorithm: watermark.algorithm,
       requestId: watermark.requestId,
       hasBlockHash: !!watermark.blockHash,
-      hasApiChallenge: !!watermark.apiChallenge
+      hasApiChallenge: !!watermark.apiChallenge,
+      hasApiHashChallenge: !!watermark.apiHashChallenge,
+      claimType: effectiveClaimType(signed.envelope)
     }
   };
 }
@@ -184,6 +207,7 @@ module.exports = {
   FILESIGN_PROFILE,
   HASH_ALG,
   MODES,
+  CLAIM_TYPES,
   DEFAULT_BASE,
   DEFAULT_ISSUER_NETWORK,
   DEFAULT_PASSPORT_CONTRACT_ID,
@@ -194,13 +218,17 @@ module.exports = {
   validateSha256Hex,
   normalizeIssuer,
   buildIssuer,
+  normalizeClaim,
+  effectiveClaimType,
   buildEnvelope,
   envelopeSigningBytes,
   signEnvelope,
   apiChallengeMessage,
+  apiHashChallengeMessage,
   toBase64Url,
   fromBase64Url,
   hashFile,
   fetchHolanonce,
+  fetchSignHash,
   signFile
 };

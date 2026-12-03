@@ -14,6 +14,13 @@ const { canonicalize, parseCanonicalJson } = require("./jcs");
 const FILESIGN_PROFILE = "identyclaw.filesign.v1";
 const HASH_ALG = "sha256";
 const MODES = Object.freeze(["raw", "jcs", "prehash"]);
+const CLAIM_TYPES = Object.freeze([
+  "authorship",
+  "witness",
+  "declaration",
+  "approval",
+  "receipt"
+]);
 const DEFAULT_BASE = "https://api.identyclaw.com";
 const HEX64 = /^[0-9a-f]{64}$/;
 
@@ -115,14 +122,45 @@ function resolveVerifyBaseUrl(explicit, envelope) {
  * Build the unsigned envelope object (undefined fields omitted).
  * Exported for tests / fixture builders (CLI does not sign).
  */
+function normalizeClaim(claim) {
+  if (claim == null) return undefined;
+  if (typeof claim !== "object") {
+    throw new Error("claim must be an object with type (and optional statement)");
+  }
+  const type = String(claim.type || "")
+    .trim()
+    .toLowerCase();
+  if (!CLAIM_TYPES.includes(type)) {
+    throw new Error(
+      `claim.type must be one of ${CLAIM_TYPES.join("|")}; got ${JSON.stringify(claim.type)}`
+    );
+  }
+  const out = { type };
+  if (claim.statement != null && String(claim.statement).length > 0) {
+    out.statement = String(claim.statement);
+  }
+  return out;
+}
+
+function effectiveClaimType(envelope) {
+  const t = envelope?.claim?.type;
+  if (!t) return "authorship";
+  return String(t).trim().toLowerCase();
+}
+
 function buildEnvelope({
   roditId,
   keyRef,
   addressee,
   timestamp,
   blockHash,
+  blockTime,
   noncetsHex,
   apiChallenge,
+  apiHashChallenge,
+  quorum,
+  likely_time_difference_ms,
+  claim,
   hash,
   mode,
   filename,
@@ -151,7 +189,20 @@ function buildEnvelope({
     mode: normalizeMode(mode)
   };
   if (blockHash) envelope.blockHash = String(blockHash);
+  if (blockTime) envelope.blockTime = String(blockTime);
   if (apiChallenge) envelope.apiChallenge = String(apiChallenge);
+  if (apiHashChallenge) envelope.apiHashChallenge = String(apiHashChallenge);
+  if (Array.isArray(quorum) && quorum.length) {
+    envelope.quorum = quorum.map((s) => String(s));
+  }
+  if (
+    likely_time_difference_ms != null &&
+    Number.isFinite(Number(likely_time_difference_ms))
+  ) {
+    envelope.likely_time_difference_ms = Number(likely_time_difference_ms);
+  }
+  const normalizedClaim = normalizeClaim(claim);
+  if (normalizedClaim) envelope.claim = normalizedClaim;
   if (filename) envelope.filename = String(filename);
   if (mediaType) envelope.mediaType = String(mediaType);
   if (soleControl === true) envelope.soleControl = true;
@@ -190,10 +241,16 @@ function apiChallengeMessage(blockHash, timestamp) {
   return `${blockHash}\n${timestamp}`;
 }
 
-function verifyApiChallenge({ apiChallenge, blockHash, timestamp, apiPublicKey }) {
-  if (!apiChallenge || !blockHash || !timestamp || !apiPublicKey) {
-    return { checked: false, valid: null };
-  }
+function apiHashChallengeMessage({ blockHash, blockTime, timestamp, hash }) {
+  const tip = blockHash && String(blockHash).trim() ? String(blockHash).trim() : "-";
+  const bt =
+    blockTime && String(blockTime).trim() ? String(blockTime).trim() : "-";
+  const ts = String(timestamp || "").trim();
+  const h = validateSha256Hex(hash);
+  return `${tip}\n${bt}\n${ts}\n${h}`;
+}
+
+function resolveApiPublicKeyBytes(apiPublicKey) {
   let pk;
   if (apiPublicKey instanceof Uint8Array) {
     pk = apiPublicKey;
@@ -209,8 +266,36 @@ function verifyApiChallenge({ apiChallenge, blockHash, timestamp, apiPublicKey }
   if (pk.length !== 32) {
     throw new Error("apiPublicKey must decode to 32 bytes");
   }
+  return pk;
+}
+
+function verifyApiChallenge({ apiChallenge, blockHash, timestamp, apiPublicKey }) {
+  if (!apiChallenge || !blockHash || !timestamp || !apiPublicKey) {
+    return { checked: false, valid: null };
+  }
+  const pk = resolveApiPublicKeyBytes(apiPublicKey);
   const msg = new TextEncoder().encode(apiChallengeMessage(blockHash, timestamp));
   const sig = fromBase64Url(apiChallenge);
+  const valid = nacl.sign.detached.verify(msg, sig, pk);
+  return { checked: true, valid };
+}
+
+function verifyApiHashChallenge({
+  apiHashChallenge,
+  blockHash,
+  blockTime,
+  timestamp,
+  hash,
+  apiPublicKey
+}) {
+  if (!apiHashChallenge || !timestamp || !hash || !apiPublicKey) {
+    return { checked: false, valid: null };
+  }
+  const pk = resolveApiPublicKeyBytes(apiPublicKey);
+  const msg = new TextEncoder().encode(
+    apiHashChallengeMessage({ blockHash, blockTime, timestamp, hash })
+  );
+  const sig = fromBase64Url(apiHashChallenge);
   const valid = nacl.sign.detached.verify(msg, sig, pk);
   return { checked: true, valid };
 }
@@ -228,6 +313,7 @@ function formatHumanReport(report, envelope) {
     `Issuer (api/network/contract): ${issuerLine}`,
     `Tip (blockHash): ${report.tip || "—"}`,
     `Actual timestamp: ${report.actualTimestamp || "—"}`,
+    `Claim type: ${report.claimType || "authorship"}`,
     `Challenge path: ${report.challengePath || "—"}`,
     `Hash (${report.mode || envelope?.mode || "?"}): ${report.hash || "—"}`
   ];
@@ -261,6 +347,7 @@ function verifyPackage({
     who: null,
     tip: null,
     actualTimestamp: null,
+    claimType: null,
     challengePath: null,
     hash: null,
     mode: null,
@@ -286,8 +373,12 @@ function verifyPackage({
     report.who = envelope.roditId || envelope.keyRef;
     report.tip = envelope.blockHash || null;
     report.actualTimestamp = envelope.timestamp;
+    report.claimType = effectiveClaimType(envelope);
     report.hash = envelope.hash;
     report.mode = envelope.mode;
+    if (envelope.claim != null) {
+      normalizeClaim(envelope.claim);
+    }
     if (envelope.issuer) {
       try {
         report.issuer = normalizeIssuer(envelope.issuer);
@@ -343,7 +434,26 @@ function verifyPackage({
       throw new Error("agentSig verification failed");
     }
 
-    if (envelope.apiChallenge && envelope.blockHash && apiPublicKey) {
+    if (envelope.apiHashChallenge && apiPublicKey) {
+      const hch = verifyApiHashChallenge({
+        apiHashChallenge: envelope.apiHashChallenge,
+        blockHash: envelope.blockHash,
+        blockTime: envelope.blockTime,
+        timestamp: envelope.timestamp,
+        hash: envelope.hash,
+        apiPublicKey
+      });
+      if (!hch.valid) {
+        throw new Error("apiHashChallenge verification failed");
+      }
+      report.challengePath = "apiHashChallenge";
+      report.reasons.push("apiHashChallenge verified (API co-attested content hash)");
+    } else if (envelope.apiHashChallenge && !apiPublicKey) {
+      report.challengePath = "apiHashChallenge-present-unchecked";
+      report.reasons.push(
+        "apiHashChallenge present but apiPublicKey not supplied — hash challenge not verified offline"
+      );
+    } else if (envelope.apiChallenge && envelope.blockHash && apiPublicKey) {
       const ch = verifyApiChallenge({
         apiChallenge: envelope.apiChallenge,
         blockHash: envelope.blockHash,
@@ -367,6 +477,12 @@ function verifyPackage({
     } else {
       report.challengePath = "legacy-or-missing-watermark";
       report.reasons.push("blockHash/apiChallenge absent — watermark weak/legacy");
+    }
+
+    if (report.claimType === "witness" && !envelope.apiHashChallenge && !envelope.quorum) {
+      report.reasons.push(
+        "claim.type=witness without apiHashChallenge/quorum — weak witness evidence"
+      );
     }
 
     report.ok = true;
@@ -484,7 +600,8 @@ async function verifyFile({
     !skipHmacApi &&
     report.ok &&
     (report.challengePath === "hmac-requires-api" ||
-      report.challengePath === "apiChallenge-present-unchecked") &&
+      report.challengePath === "apiChallenge-present-unchecked" ||
+      report.challengePath === "apiHashChallenge-present-unchecked") &&
     envelope?.blockHash &&
     envelope?.noncetsHex &&
     envelope?.timestamp;
@@ -539,6 +656,7 @@ module.exports = {
   FILESIGN_PROFILE,
   HASH_ALG,
   MODES,
+  CLAIM_TYPES,
   DEFAULT_BASE,
   DEFAULT_ISSUER_NETWORK,
   DEFAULT_PASSPORT_CONTRACT_ID,
@@ -549,12 +667,16 @@ module.exports = {
   validateSha256Hex,
   normalizeIssuer,
   buildIssuer,
+  normalizeClaim,
+  effectiveClaimType,
   resolveVerifyBaseUrl,
   buildEnvelope,
   envelopeSigningBytes,
   signEnvelope,
   apiChallengeMessage,
+  apiHashChallengeMessage,
   verifyApiChallenge,
+  verifyApiHashChallenge,
   formatHumanReport,
   verifyPackage,
   fetchApiPubkey,

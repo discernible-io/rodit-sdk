@@ -11,6 +11,13 @@ const { canonicalize } = require("./jcs");
 const FILESIGN_PROFILE = "identyclaw.filesign.v1";
 const HASH_ALG = "sha256";
 const MODES = Object.freeze(["raw", "jcs", "prehash"]);
+const CLAIM_TYPES = Object.freeze([
+  "authorship",
+  "witness",
+  "declaration",
+  "approval",
+  "receipt"
+]);
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /** Stable network id for IdentyClaw Passport binding (signed in issuer). */
@@ -87,14 +94,50 @@ function buildIssuer({
   return normalizeIssuer({ apiBaseUrl, network, passportContractId });
 }
 
+/**
+ * Optional claim:{type,statement}. Absent ⇒ authorship (default).
+ * @returns {{ type: string, statement?: string }|undefined}
+ */
+function normalizeClaim(claim) {
+  if (claim == null) return undefined;
+  if (typeof claim !== "object") {
+    throw new Error("claim must be an object with type (and optional statement)");
+  }
+  const type = String(claim.type || "")
+    .trim()
+    .toLowerCase();
+  if (!CLAIM_TYPES.includes(type)) {
+    throw new Error(
+      `claim.type must be one of ${CLAIM_TYPES.join("|")}; got ${JSON.stringify(claim.type)}`
+    );
+  }
+  const out = { type };
+  if (claim.statement != null && String(claim.statement).length > 0) {
+    out.statement = String(claim.statement);
+  }
+  return out;
+}
+
+/** Effective claim type for verifiers (absence ⇒ authorship). */
+function effectiveClaimType(envelope) {
+  const t = envelope?.claim?.type;
+  if (!t) return "authorship";
+  return String(t).trim().toLowerCase();
+}
+
 function buildEnvelope({
   roditId,
   keyRef,
   addressee,
   timestamp,
   blockHash,
+  blockTime,
   noncetsHex,
   apiChallenge,
+  apiHashChallenge,
+  quorum,
+  likely_time_difference_ms,
+  claim,
   hash,
   mode,
   filename,
@@ -123,7 +166,17 @@ function buildEnvelope({
     mode: normalizeMode(mode)
   };
   if (blockHash) envelope.blockHash = String(blockHash);
+  if (blockTime) envelope.blockTime = String(blockTime);
   if (apiChallenge) envelope.apiChallenge = String(apiChallenge);
+  if (apiHashChallenge) envelope.apiHashChallenge = String(apiHashChallenge);
+  if (Array.isArray(quorum) && quorum.length) {
+    envelope.quorum = quorum.map((s) => String(s));
+  }
+  if (likely_time_difference_ms != null && Number.isFinite(Number(likely_time_difference_ms))) {
+    envelope.likely_time_difference_ms = Number(likely_time_difference_ms);
+  }
+  const normalizedClaim = normalizeClaim(claim);
+  if (normalizedClaim) envelope.claim = normalizedClaim;
   if (filename) envelope.filename = String(filename);
   if (mediaType) envelope.mediaType = String(mediaType);
   if (soleControl === true) envelope.soleControl = true;
@@ -159,10 +212,20 @@ function apiChallengeMessage(blockHash, timestamp) {
   return `${blockHash}\n${timestamp}`;
 }
 
+function apiHashChallengeMessage({ blockHash, blockTime, timestamp, hash }) {
+  const tip = blockHash && String(blockHash).trim() ? String(blockHash).trim() : "-";
+  const bt =
+    blockTime && String(blockTime).trim() ? String(blockTime).trim() : "-";
+  const ts = String(timestamp || "").trim();
+  const h = validateSha256Hex(hash);
+  return `${tip}\n${bt}\n${ts}\n${h}`;
+}
+
 module.exports = {
   FILESIGN_PROFILE,
   HASH_ALG,
   MODES,
+  CLAIM_TYPES,
   DEFAULT_ISSUER_NETWORK,
   DEFAULT_PASSPORT_CONTRACT_ID,
   toBase64Url,
@@ -171,8 +234,11 @@ module.exports = {
   validateSha256Hex,
   normalizeIssuer,
   buildIssuer,
+  normalizeClaim,
+  effectiveClaimType,
   buildEnvelope,
   envelopeSigningBytes,
   signEnvelope,
-  apiChallengeMessage
+  apiChallengeMessage,
+  apiHashChallengeMessage
 };
