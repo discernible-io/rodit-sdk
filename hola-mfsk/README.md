@@ -39,6 +39,18 @@ const { hola } = decodePcmToHola(float32Pcm, sampleRate);
 
 Deep import: `@rodit/hola-mfsk/lib/mfsk`.
 
+## CLI (audit / WAV)
+
+Bit-exact HOLA transport for T4-style checks — **not** MFSK-32 @ 11025 Hz, not base32-per-symbol, not majority-vote repetition.
+
+```bash
+npx hola-mfsk encode 'HOLA/…' proof.wav
+npx hola-mfsk decode proof.wav --hola
+# must print the same line
+```
+
+`--rate 48000` is optional; default is 16000.
+
 ## Related
 
 - [`@rodit/hola-qr`](../hola-qr/) — QR payload parse/build + Node PNG/RGBA encode

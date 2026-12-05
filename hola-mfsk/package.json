@@ -1,11 +1,14 @@
 {
   "name": "@rodit/hola-mfsk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Isomorphic 4-tone MFSK PHY for IdentyClaw HOLA over air (1800/2100/2400/2700 Hz, 100 baud)",
   "license": "AGPL-3.0-only",
   "type": "commonjs",
   "main": "./index.js",
   "types": "./index.d.ts",
+  "bin": {
+    "hola-mfsk": "./bin/hola-mfsk.js"
+  },
   "exports": {
     ".": {
       "types": "./index.d.ts",
@@ -21,6 +24,7 @@
     "node": ">=20"
   },
   "files": [
+    "bin",
     "index.js",
     "index.d.ts",
     "lib",
