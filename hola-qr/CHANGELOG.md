@@ -1,3 +1,7 @@
+## 0.1.2 — 2026-12-05
+
+- `normalizeHolaInput`: require first-party verify origin for `?hola=` / `/o/{26}` (reject foreign hosts).
+
 ## 0.1.1 — 2026-12-05
 
 - Republish after npm staged-version conflict on 0.1.0.
