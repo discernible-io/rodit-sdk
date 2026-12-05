@@ -1,3 +1,7 @@
+## 0.1.2 — 2026-12-05
+
+- Add `hola-mfsk` CLI (`encode` / `decode` mono s16le WAV) so audit/host tooling uses this PHY instead of hand-rolled MFSK-32 codecs.
+
 ## 0.1.1 — 2026-12-05
 
 - Republish after npm staged-version conflict on 0.1.0.
