@@ -1,3 +1,7 @@
+## 0.1.1 — 2026-12-05
+
+- Republish after npm staged-version conflict on 0.1.0.
+
 # Changelog
 
 ## 0.1.0 — 2026-12-05

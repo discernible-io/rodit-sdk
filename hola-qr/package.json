@@ -1,6 +1,6 @@
 {
   "name": "@rodit/hola-qr",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "IdentyClaw HOLA QR payload parse/build and Node PNG/RGBA encode for LiveKit agent-qr frames",
   "license": "AGPL-3.0-only",
   "type": "commonjs",
