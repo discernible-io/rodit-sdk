@@ -1,0 +1,60 @@
+{
+  "name": "@rodit/hola-air",
+  "version": "0.1.0",
+  "description": "IdentyClaw HEY air-challenge wire: HEY/<passportId>/<32hex>/<checksum> for QR/MFSK before a full HOLA drop",
+  "license": "AGPL-3.0-only",
+  "type": "commonjs",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./lib/challenge": {
+      "types": "./index.d.ts",
+      "default": "./lib/challenge.js"
+    },
+    "./lib/*": "./lib/*"
+  },
+  "dependencies": {
+    "@rodit/hola-client": "^0.1.3"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "lib",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "identyclaw",
+    "hola",
+    "hey",
+    "air-challenge",
+    "near",
+    "rodit",
+    "passport"
+  ],
+  "author": "Discernible IO",
+  "private": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/discernible-io/rodit-sdk.git",
+    "directory": "hola-air"
+  },
+  "bugs": {
+    "url": "https://github.com/discernible-io/rodit-sdk/issues"
+  },
+  "homepage": "https://github.com/discernible-io/rodit-sdk/tree/main/hola-air#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

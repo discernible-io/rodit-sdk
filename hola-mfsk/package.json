@@ -1,0 +1,66 @@
+{
+  "name": "@rodit/hola-mfsk",
+  "version": "0.1.2",
+  "description": "Isomorphic 4-tone MFSK PHY for IdentyClaw HOLA over air (1800/2100/2400/2700 Hz, 100 baud)",
+  "license": "AGPL-3.0-only",
+  "type": "commonjs",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "bin": {
+    "hola-mfsk": "./bin/hola-mfsk.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./lib/mfsk": {
+      "types": "./index.d.ts",
+      "default": "./lib/mfsk.js"
+    },
+    "./lib/*": "./lib/*"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "bin",
+    "index.js",
+    "index.d.ts",
+    "lib",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "identyclaw",
+    "hola",
+    "mfsk",
+    "fsk",
+    "acoustic",
+    "near",
+    "rodit",
+    "passport"
+  ],
+  "author": "Discernible IO",
+  "private": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/discernible-io/rodit-sdk.git",
+    "directory": "hola-mfsk"
+  },
+  "bugs": {
+    "url": "https://github.com/discernible-io/rodit-sdk/issues"
+  },
+  "homepage": "https://github.com/discernible-io/rodit-sdk/tree/main/hola-mfsk#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "esbuild src/mfsk.ts --bundle --outfile=lib/mfsk.js --format=cjs --platform=neutral --target=es2020 --legal-comments=inline",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

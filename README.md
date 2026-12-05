@@ -6,7 +6,10 @@ npm packages for [**RODiT**](https://www.discernible.io) / IdentyClaw: NEAR NFT 
 |---------|-----------|---------|------|
 | [@rodit/rodit-auth-be](https://www.npmjs.com/package/@rodit/rodit-auth-be) | [rodit-auth-be/](rodit-auth-be/) | **10.1.2** | [README](rodit-auth-be/README.md) — server login, JWT, permissions, signed webhooks |
 | [@rodit/rodit-auth-fe](https://www.npmjs.com/package/@rodit/rodit-auth-fe) | [rodit-auth-fe/](rodit-auth-fe/) | **4.10.16** | [README](rodit-auth-fe/README.md) — browser / NEP-413 client |
-| [@rodit/hola-client](https://www.npmjs.com/package/@rodit/hola-client) | [hola-client/](hola-client/) | **0.1.3** | [README](hola-client/README.md) — create / sign HOLA lines |
+| [@rodit/hola-client](https://www.npmjs.com/package/@rodit/hola-client) | [hola-client/](hola-client/) | **0.1.5** | [README](hola-client/README.md) — create / sign HOLA lines |
+| [@rodit/hola-mfsk](https://www.npmjs.com/package/@rodit/hola-mfsk) | [hola-mfsk/](hola-mfsk/) | **0.1.0** | [README](hola-mfsk/README.md) — isomorphic 4-tone MFSK PHY (air HOLA) |
+| [@rodit/hola-qr](https://www.npmjs.com/package/@rodit/hola-qr) | [hola-qr/](hola-qr/) | **0.1.2** | [README](hola-qr/README.md) — QR payload parse/build + Node PNG/RGBA |
+| [@rodit/hola-air](https://www.npmjs.com/package/@rodit/hola-air) | [hola-air/](hola-air/) | **0.1.0** | [README](hola-air/README.md) — `HEY/<id>/<32hex>/<checksum>` air challenge |
 | [@rodit/verify-hola](https://www.npmjs.com/package/@rodit/verify-hola) | [verify-hola/](verify-hola/) | **0.1.8** | [README](verify-hola/README.md) — verify HOLA CLI |
 | [@rodit/sign-file](https://www.npmjs.com/package/@rodit/sign-file) | [sign-file/](sign-file/) | **0.1.1** | [README](sign-file/README.md) — create `identyclaw.filesign.v1` detached packages |
 | [@rodit/verify-signature](https://www.npmjs.com/package/@rodit/verify-signature) | [verify-signature/](verify-signature/) | **0.2.2** | [README](verify-signature/README.md) — verify `identyclaw.filesign.v1` CLI (no Passport required) |
