@@ -213,6 +213,8 @@ function normalizeHolaInput(raw, options) {
   if (isHttpUrl(trimmed)) {
     try {
       const url = new URL(trimmed);
+      // First-party verify origin only — foreign hosts with ?hola= or /o/ are not
+      // treat as proof input (camera scanner refuses them).
       const offerToken = sameVerifyOrigin(url, verifyOrigin)
         ? parseOfferPath(url.pathname)
         : "";
@@ -229,36 +231,19 @@ function normalizeHolaInput(raw, options) {
           source: "offer",
         };
       }
-      // Also accept /o/{26} without origin pin when path matches.
-      const anyOffer = extractOfferRedeemToken(trimmed);
-      if (anyOffer && parseOfferPath(url.pathname)) {
+      if (isHolaQueryVerifyUrl(url, verifyOrigin)) {
+        const hola = String(url.searchParams.get("hola") || "").trim();
         return {
-          hola: "",
-          redeemToken: anyOffer,
+          hola,
+          redeemToken: "",
           expect: String(url.searchParams.get("expect") || "")
             .trim()
             .toLowerCase(),
           destinatary: normalizeDestinatary(
             url.searchParams.get("destinatary") || url.searchParams.get("to")
           ),
-          source: "offer",
+          source: "url",
         };
-      }
-      if (isHolaQueryVerifyUrl(url, verifyOrigin) || url.searchParams.get("hola")) {
-        const hola = String(url.searchParams.get("hola") || "").trim();
-        if (hola) {
-          return {
-            hola,
-            redeemToken: "",
-            expect: String(url.searchParams.get("expect") || "")
-              .trim()
-              .toLowerCase(),
-            destinatary: normalizeDestinatary(
-              url.searchParams.get("destinatary") || url.searchParams.get("to")
-            ),
-            source: "url",
-          };
-        }
       }
     } catch {
       // fall through
