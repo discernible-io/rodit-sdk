@@ -19,10 +19,9 @@ Verify paths:
   default   Local crypto (hash + agentSig + apiChallenge). Optional public
             GET /api/filesign/api-pubkey and POST /api/filesign/check-hmac.
             No IdentyClaw Passport / JWT required.
-  --rpc     Same local verify, then bind roditId → current owner_id via NEAR
-            RPC + optional get-block(blockHash). If current key mismatches and
-            envelope has blockHash, retry historic bind via
-            GET /api/publickey/rodit_token?block_id=
+  --rpc     Same local verify, then get-block(blockHash) and bind roditId →
+            Passport key at tip via GET /api/publickey/rodit_token?block_id=
+            (historicTried). Without blockHash, bind current owner_id via NEAR.
 
 Discovery (self-contained packages):
   envelope.issuer.apiBaseUrl           used when --base-url / IDENTYCLAW_BASE_URL unset

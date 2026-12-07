@@ -1,6 +1,6 @@
 {
   "name": "@rodit/verify-signature",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Verify IdentyClaw identyclaw.filesign.v1 detached packages (CLI and library; offline-first, optional claim types / apiHashChallenge / NEAR RPC / HMAC API)",
   "license": "AGPL-3.0-only",
   "type": "commonjs",

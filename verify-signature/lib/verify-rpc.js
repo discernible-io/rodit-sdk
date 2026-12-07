@@ -3,9 +3,9 @@
 /**
  * Optional NEAR RPC binding for file-sign packages:
  *   - tip: get-block(blockHash) via archival-first RPC (never pruned fallback)
- *   - current Passport key bind via NEAR RPC (primary)
- *   - historic bind via GET /api/publickey/rodit_token only when current key fails
- *     and envelope.blockHash is present
+ *   - when envelope.blockHash is present: key@time bind via
+ *     GET /api/publickey/rodit_token?token_id=&block_id= (historicTried always)
+ *   - when no tip: current Passport key bind via NEAR RPC only
  */
 
 const {
@@ -194,7 +194,8 @@ function loadPackage(sig) {
 }
 
 /**
- * Local crypto verify, then bind Passport key (NEAR current first) + optional tip.
+ * Local crypto verify, then bind Passport key at tip (key@time) when blockHash
+ * is present; otherwise bind current owner key via NEAR RPC.
  */
 async function verifyFileViaRpc(options = {}) {
   const {
@@ -326,6 +327,64 @@ async function verifyFileViaRpc(options = {}) {
     }
 
     const packagePk = fromBase64Url(pkg.publicKey);
+
+    // Court-ready path: tip present → bind key that owned the Passport at tip,
+    // not merely the current owner (historicTried must be exercised).
+    if (envelope?.blockHash) {
+      report.checks.historicTried = true;
+      const block_id =
+        tipMeta?.height != null ? tipMeta.height : envelope.blockHash;
+      const historic = await blockchainService.api_fetchpublickeybytes({
+        token_id: roditId,
+        block_id
+      });
+
+      report.passportKeyLookup = {
+        source: historic.source,
+        txHash: historic.txHash,
+        blockHeight: historic.blockHeight,
+        cacheMiss: historic.cacheMiss,
+        block_id
+      };
+
+      const historicPk = historic.publicKeyBytes;
+      const historicBound =
+        historicPk &&
+        packagePk &&
+        historicPk.length === 32 &&
+        packagePk.length === 32 &&
+        publicKeysEqual(historicPk, packagePk);
+
+      report.checks.passportKeyBound = Boolean(historicBound);
+      report.passportKeyBound = Boolean(historicBound);
+      report.passportKeySource =
+        historic.source || "identyclaw-publickey";
+
+      if (!historicBound) {
+        report.ok = false;
+        report.verified = false;
+        report.reasons.push(
+          "package.publicKey does not match Passport key at tip (publickey API / key timeline)"
+        );
+        report.human = formatHumanReport(report, envelope);
+        return report;
+      }
+
+      const sourceNote = historic.source
+        ? `source: ${historic.source}`
+        : "identyclaw publickey";
+      const cacheNote =
+        historic.cacheMiss != null
+          ? `; cacheMiss: ${String(historic.cacheMiss)}`
+          : "";
+      report.reasons.push(
+        `Passport key bound at tip via publickey (${sourceNote}${cacheNote})`
+      );
+      report.human = formatHumanReport(report, envelope);
+      return report;
+    }
+
+    // No tip metadata → current owner key only (short-lived / legacy packages).
     const chainPk = await blockchainService.nearorg_rpc_fetchpublickeybytes(
       token.owner_id
     );
@@ -336,81 +395,21 @@ async function verifyFileViaRpc(options = {}) {
       packagePk.length === 32 &&
       publicKeysEqual(chainPk, packagePk);
 
-    if (currentBound) {
-      report.checks.passportKeyBound = true;
-      report.passportKeyBound = true;
-      report.passportKeySource = "near-rpc";
-      report.reasons.push("Passport key bound via NEAR RPC (current owner_id)");
-      report.human = formatHumanReport(report, envelope);
-      return report;
-    }
+    report.checks.passportKeyBound = Boolean(currentBound);
+    report.passportKeyBound = Boolean(currentBound);
+    report.passportKeySource = "near-rpc";
 
-    report.reasons.push(
-      "package.publicKey does not match current Passport owner_id key — trying historic publickey"
-    );
-
-    if (!envelope?.blockHash) {
+    if (!currentBound) {
       report.ok = false;
       report.verified = false;
-      report.checks.passportKeyBound = false;
-      report.passportKeyBound = false;
-      report.passportKeySource = "near-rpc";
       report.reasons.push(
-        "historic publickey skipped (no envelope.blockHash); current key mismatch"
+        "package.publicKey does not match current Passport owner_id key; historic publickey skipped (no envelope.blockHash)"
       );
       report.human = formatHumanReport(report, envelope);
       return report;
     }
 
-    report.checks.historicTried = true;
-    const block_id =
-      tipMeta?.height != null ? tipMeta.height : envelope.blockHash;
-    const historic = await blockchainService.api_fetchpublickeybytes({
-      token_id: roditId,
-      block_id
-    });
-
-    report.passportKeyLookup = {
-      source: historic.source,
-      txHash: historic.txHash,
-      blockHeight: historic.blockHeight,
-      cacheMiss: historic.cacheMiss,
-      block_id
-    };
-
-    const historicPk = historic.publicKeyBytes;
-    const historicBound =
-      historicPk &&
-      packagePk &&
-      historicPk.length === 32 &&
-      packagePk.length === 32 &&
-      publicKeysEqual(historicPk, packagePk);
-
-    report.checks.passportKeyBound = Boolean(historicBound);
-    report.passportKeyBound = Boolean(historicBound);
-    report.passportKeySource =
-      historic.source || "identyclaw-publickey";
-
-    if (!historicBound) {
-      report.ok = false;
-      report.verified = false;
-      report.reasons.push(
-        "package.publicKey does not match historic Passport key at tip (publickey API)"
-      );
-      report.human = formatHumanReport(report, envelope);
-      return report;
-    }
-
-    const sourceNote = historic.source
-      ? `source: ${historic.source}`
-      : "identyclaw publickey";
-    const cacheNote =
-      historic.cacheMiss != null
-        ? `; cacheMiss: ${String(historic.cacheMiss)}`
-        : "";
-    report.reasons.push(
-      `Passport key bound via historic publickey (${sourceNote}${cacheNote})`
-    );
+    report.reasons.push("Passport key bound via NEAR RPC (current owner_id)");
   } catch (err) {
     report.ok = false;
     report.verified = false;

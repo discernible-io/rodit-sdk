@@ -1,6 +1,6 @@
 # @rodit/verify-signature
 
-**Version:** 0.2.2 · Depends on `@rodit/rodit-auth-be` **^10.1.2** for `--rpc` chain reads + historic publickey. · **License:** AGPL-3.0-only · **Node:** >=20
+**Version:** 0.3.1 · Depends on `@rodit/rodit-auth-be` **^10.1.2** for `--rpc` chain reads + tip-first publickey key@time. · **License:** AGPL-3.0-only · **Node:** >=20
 
 ```bash
 npx @rodit/verify-signature report --path ./doc.pdf --sig ./doc.filesign.json
@@ -46,8 +46,8 @@ CLI overrides still win; a mismatch vs signed issuer is noted in `reasons` (soft
 After local verify:
 
 1. Confirm `blockHash` via NEAR `get-block` (unless `--skip-tip-check`).
-2. Bind `roditId` → **current** Passport `owner_id` key via NEAR RPC (must equal `package.publicKey`).
-3. Only if current key mismatches and the envelope has `blockHash`: historic bind via `GET /api/publickey/rodit_token?token_id=&block_id=` (same `--rpc` UX).
+2. When the envelope has `blockHash`: bind `roditId` → Passport key **at tip** via `GET /api/publickey/rodit_token?token_id=&block_id=` (`historicTried: true`). This is the court-ready check — a pre-rotation signature must still verify after key rotation.
+3. When there is no `blockHash`: bind against the **current** Passport `owner_id` key via NEAR RPC only (`historicTried: false`).
 
 Tip checks need an **archival** (or other long-retention) RPC. FastNear and `rpc.mainnet.near.org` are **pruned** (~1 day): `UNKNOWN_BLOCK` there is not proof the tip is missing. This client defaults to archival and **does not** fall tip `get-block` through to a pruned alternate after a 429.
 
@@ -76,7 +76,7 @@ npx @rodit/verify-signature report --path ./doc.pdf --sig ./pkg.json --rpc
 | `--sig PKG.json` | Detached package JSON (or wrapper with `.package`) |
 | `--api-pubkey B64URL` | API Passport Ed25519 pubkey for offline `apiChallenge` |
 | `--expected-addressee X` | Fail if envelope addressee differs |
-| `--rpc` | Tip + current Passport key via NEAR RPC; historic publickey only on current-key mismatch |
+| `--rpc` | Tip + Passport key@time via publickey (`block_id`); current NEAR key only when tip absent |
 | `--base-url URL` | Overrides issuer / `IDENTYCLAW_BASE_URL` (hmac / api-pubkey helpers) |
 | `--skip-hmac-api` | Do not call `POST /api/filesign/check-hmac` |
 | `--skip-tip-check` | With `--rpc`, skip `get-block` |
