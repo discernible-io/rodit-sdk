@@ -345,7 +345,7 @@ describe("verify-rpc archival-first tip defaults", () => {
   });
 });
 
-describe("verifyFileViaRpc current-then-historic", () => {
+describe("verifyFileViaRpc tip-first key@time", () => {
   const { verifyFileViaRpc } = require("../lib/verify-rpc");
 
   function signedPackage(agentSecretKey, { publicKeyBytes, blockHash = "TipHash" }) {
@@ -369,15 +369,16 @@ describe("verifyFileViaRpc current-then-historic", () => {
     return { payload, hash, signed };
   }
 
-  it("binds via current NEAR key without calling historic publickey", async () => {
+  it("with blockHash binds via publickey key@time even when current key still matches", async () => {
     const kp = nacl.sign.keyPair();
     const { payload, signed } = signedPackage(kp.secretKey, {
       publicKeyBytes: kp.publicKey
     });
-    const file = tmpFile("rpc-current.bin", payload);
-    const sigPath = tmpFile("rpc-current.sig.json", JSON.stringify(signed));
+    const file = tmpFile("rpc-tip-first.bin", payload);
+    const sigPath = tmpFile("rpc-tip-first.sig.json", JSON.stringify(signed));
 
     let historicCalls = 0;
+    let currentKeyCalls = 0;
     const fake = {
       async fetchNearRpc() {
         return { result: { header: { hash: "TipHash", height: 99 } } };
@@ -390,11 +391,24 @@ describe("verifyFileViaRpc current-then-historic", () => {
         };
       },
       async nearorg_rpc_fetchpublickeybytes(ownerId) {
+        currentKeyCalls += 1;
         return new Uint8Array(Buffer.from(ownerId, "hex"));
       },
-      async api_fetchpublickeybytes() {
+      async api_fetchpublickeybytes(opts) {
         historicCalls += 1;
-        throw new Error("historic should not run");
+        assert.equal(opts.token_id, "abcdefghijkl");
+        assert.equal(opts.block_id, 99);
+        return {
+          token_id: "abcdefghijkl",
+          publicKey: null,
+          owner_id: Buffer.from(kp.publicKey).toString("hex"),
+          source: "identyclaw-sqlite",
+          txHash: "txMint",
+          blockHeight: 50,
+          cacheMiss: null,
+          publicKeyBytes: kp.publicKey,
+          raw: {}
+        };
       }
     };
 
@@ -408,12 +422,14 @@ describe("verifyFileViaRpc current-then-historic", () => {
     });
 
     assert.equal(report.verified, true);
-    assert.equal(report.passportKeySource, "near-rpc");
-    assert.equal(report.checks.historicTried, false);
-    assert.equal(historicCalls, 0);
+    assert.equal(report.checks.historicTried, true);
+    assert.equal(historicCalls, 1);
+    assert.equal(currentKeyCalls, 0);
+    assert.equal(report.passportKeySource, "identyclaw-sqlite");
+    assert.match(report.reasons.join("\n"), /bound at tip via publickey/);
   });
 
-  it("tries historic publickey only after current key mismatch", async () => {
+  it("after rotation: current owner differs but tip key still binds", async () => {
     const agentKp = nacl.sign.keyPair();
     const currentKp = nacl.sign.keyPair();
     const { payload, signed } = signedPackage(agentKp.secretKey, {
@@ -424,6 +440,7 @@ describe("verifyFileViaRpc current-then-historic", () => {
     const sigPath = tmpFile("rpc-historic.sig.json", JSON.stringify(signed));
 
     let historicCalls = 0;
+    let currentKeyCalls = 0;
     const fake = {
       async fetchNearRpc() {
         return { result: { header: { hash: "HistoricTip", height: 123 } } };
@@ -436,6 +453,7 @@ describe("verifyFileViaRpc current-then-historic", () => {
         };
       },
       async nearorg_rpc_fetchpublickeybytes(ownerId) {
+        currentKeyCalls += 1;
         return new Uint8Array(Buffer.from(ownerId, "hex"));
       },
       async api_fetchpublickeybytes(opts) {
@@ -466,18 +484,15 @@ describe("verifyFileViaRpc current-then-historic", () => {
     });
 
     assert.equal(historicCalls, 1);
+    assert.equal(currentKeyCalls, 0);
     assert.equal(report.verified, true);
     assert.equal(report.checks.historicTried, true);
     assert.equal(report.passportKeySource, "identyclaw-sqlite");
-    assert.match(
-      report.reasons.join("\n"),
-      /historic publickey/
-    );
+    assert.match(report.reasons.join("\n"), /bound at tip via publickey/);
   });
 
-  it("does not call historic publickey when blockHash is missing", async () => {
+  it("without blockHash binds current key only (historicTried stays false)", async () => {
     const agentKp = nacl.sign.keyPair();
-    const currentKp = nacl.sign.keyPair();
     const payload = "rpc-no-tip";
     const hash = crypto.createHash("sha256").update(payload).digest("hex");
     const envelope = buildEnvelope({
@@ -496,6 +511,67 @@ describe("verifyFileViaRpc current-then-historic", () => {
       .replace(/=+$/g, "");
     const file = tmpFile("rpc-no-tip.bin", payload);
     const sigPath = tmpFile("rpc-no-tip.sig.json", JSON.stringify(signed));
+
+    let historicCalls = 0;
+    const fake = {
+      async fetchNearRpc() {
+        throw new Error("tip should not run");
+      },
+      async nearorg_rpc_tokenfromroditid() {
+        return {
+          token_id: "abcdefghijkl",
+          owner_id: Buffer.from(agentKp.publicKey).toString("hex"),
+          metadata: { not_after: "1970-01-01T00:00:00.000Z" }
+        };
+      },
+      async nearorg_rpc_fetchpublickeybytes(ownerId) {
+        return new Uint8Array(Buffer.from(ownerId, "hex"));
+      },
+      async api_fetchpublickeybytes() {
+        historicCalls += 1;
+        throw new Error("historic should not run");
+      }
+    };
+
+    const report = await verifyFileViaRpc({
+      path: file,
+      sig: sigPath,
+      skipHmacApi: true,
+      nearRpcUrl: "https://rpc.example.test",
+      nearContractId: "genaaaa-identyclaw-com.near",
+      _testBlockchainService: fake
+    });
+
+    assert.equal(historicCalls, 0);
+    assert.equal(report.verified, true);
+    assert.equal(report.checks.historicTried, false);
+    assert.equal(report.passportKeySource, "near-rpc");
+  });
+
+  it("without blockHash fails closed on current key mismatch", async () => {
+    const agentKp = nacl.sign.keyPair();
+    const currentKp = nacl.sign.keyPair();
+    const payload = "rpc-no-tip-mismatch";
+    const hash = crypto.createHash("sha256").update(payload).digest("hex");
+    const envelope = buildEnvelope({
+      roditId: "abcdefghijkl",
+      addressee: "MUNDO",
+      timestamp: "2026-11-28T12:00:00.000Z",
+      noncetsHex: "F".repeat(32),
+      hash,
+      mode: "raw"
+    });
+    const signed = signEnvelope(envelope, agentKp.secretKey);
+    signed.publicKey = Buffer.from(agentKp.publicKey)
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
+    const file = tmpFile("rpc-no-tip-mismatch.bin", payload);
+    const sigPath = tmpFile(
+      "rpc-no-tip-mismatch.sig.json",
+      JSON.stringify(signed)
+    );
 
     let historicCalls = 0;
     const fake = {
