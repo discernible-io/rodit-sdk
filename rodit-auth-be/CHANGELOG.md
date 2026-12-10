@@ -2,6 +2,17 @@
 
 All notable changes to `@rodit/rodit-auth-be` are documented here.
 
+## [10.1.3] — 2026-12-10
+
+### Added
+
+- **Distinguishable webhook send failures:** failed webhook sends now carry
+  `causeCode` / `causeMessage` (undici `err.cause` — `ENOTFOUND`, `ECONNREFUSED`,
+  `ETIMEDOUT`, TLS errors) and, when the peer gateway answered with a non-2xx
+  status, `peerStatus` / `peerStatusText` (`WEBHOOK_PEER_HTTP_ERROR`). Callers can
+  finally tell "no connection" apart from "peer answered 4xx/5xx" without parsing
+  message strings.
+
 ## [10.1.2] — 2026-11-29
 
 ### Fixed
