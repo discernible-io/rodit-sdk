@@ -1,6 +1,6 @@
 # @rodit/verify-hola
 
-**Version:** 0.1.8 · Depends on `@rodit/rodit-auth-be` **^10.0.5** for `--rpc` chain reads. · **License:** AGPL-3.0-only · **Node:** >=20
+**Version:** 0.1.9 · Depends on `@rodit/rodit-auth-be` **^10.0.5** for `--rpc` chain reads. · **License:** AGPL-3.0-only · **Node:** >=20
 
 ```bash
 npx @rodit/verify-hola report "HOLA/MUNDO/..."
@@ -109,6 +109,13 @@ const report = await buildHolaReportViaRpc(hola, {
   canonicalPeerId: "abcdefghijkl"
 });
 ```
+
+## Timestamp freshness (verify contract)
+
+`verifyHola` / `buildHolaReportViaRpc` apply the same freshness window as the IdentyClaw API (`POST /api/identity/verify`):
+
+- **Past side:** proof age must be within `maxAgeMs` (default 300000; max 86400000).
+- **Future side (clock skew):** a minted stamp may legitimately sit up to **±2 seconds** ahead of the verifier clock — the API mints `timestamp` as the median of a 2-of-3 time quorum (two NTP stratum sources + NEAR tip header) whose readings must pairwise agree within `TIME_QUORUM_SKEW_MS` (default 2000 ms). Verifiers must tolerate that budget or they reject fresh, valid stamps. Matches `futureSkewMs` disclosed in the API verify response.
 
 ## Related
 

@@ -111,7 +111,13 @@ async function verifyHolaViaRpc(hola, options = {}) {
   const tsSeconds = Math.floor(tsMs / 1000);
   const ageSeconds = nowSeconds - tsSeconds;
   const maxAgeSeconds = Math.floor(maxAgeMs / 1000);
-  if (ageSeconds >= 0 && ageSeconds <= maxAgeSeconds) {
+  // Future-side tolerance matches the API mint-side 2-of-3 time-quorum skew
+  // budget (TIME_QUORUM_SKEW_MS, default 2000): a freshly minted stamp may
+  // legitimately sit up to that budget ahead of the verifier clock.
+  // Mirrors src/services/identity-verify.service.js in idclawserver-idc.
+  const FUTURE_SKEW_MS = 2000;
+  const futureSkewSeconds = Math.ceil(FUTURE_SKEW_MS / 1000);
+  if (ageSeconds >= -futureSkewSeconds && ageSeconds <= maxAgeSeconds) {
     checks.timestampFresh = true;
   } else {
     failureReasons.push("timestamp_stale_or_future");
