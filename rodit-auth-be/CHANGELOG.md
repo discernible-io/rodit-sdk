@@ -2,6 +2,15 @@
 
 All notable changes to `@rodit/rodit-auth-be` are documented here.
 
+## [10.1.4] — 2026-12-10
+
+### Docs
+
+- README: document distinguishable webhook send failure outcomes
+  (`causeCode` / `causeMessage` / `peerStatus`, `WEBHOOK_PEER_HTTP_ERROR`) and
+  lead the release list with 10.1.3. Docs-only release — code identical to
+  10.1.3.
+
 ## [10.1.3] — 2026-12-10
 
 ### Added
