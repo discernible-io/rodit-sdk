@@ -46,7 +46,7 @@ Browser and wallet clients for these APIs use the companion package [`@rodit/rod
 
 **Login `POST /api/login`:** Use **`accountid`** or **`roditid`** (exactly one non-empty), exactly one of **`timestamp`** or **`timestamp_iso`**, and **`base64url_signature`**. Sign UTF-8 bytes of `identifier + timestamp_iso` (legacy) or `identifier + timestamp_iso + nonce` when a challenge `nonce` is present. Reject deprecated keys such as **`signature`** and **`account_id`**. Challenges older than `API_DEFAULT_OPTIONS.TIMESTAMP_MAX_AGE` (default **300** seconds) are rejected. See [CHANGELOG.md](./CHANGELOG.md) and [TODO.md](./TODO.md) (CC-0001 residual: nonce still optional on the wire until hosts require it).
 
-**Current release (10.1.x):** See [CHANGELOG.md](./CHANGELOG.md) for **10.1.2** (NEAR RPC same-URL 429 backoff before alternate), **10.1.1** (restored public barrel exports for webhook auth + JWT session/credential duration helpers; webhook factory helpers dual-exported at top level), **10.1.0** (`api_fetchpublickeybytes` historic Passport lookup), **10.0.5** (TypeScript entry types + package metadata), **10.0.4** (anchored permission globs in `isOperationPermitted`), **10.0.3** (AGPL-3.0-only), **10.0.2** (NEAR RPC deadlines + one logged alternate), **10.0.1** (dead-code scrub), **10.0.0** (JWT peer re-verification no longer re-applies login challenge max-age to `iat`).
+**Current release (10.1.x):** See [CHANGELOG.md](./CHANGELOG.md) for **10.1.3** (distinguishable webhook send failures — `causeCode` / `causeMessage` from the undici cause and `peerStatus` via `WEBHOOK_PEER_HTTP_ERROR` when the peer answered non-2xx), **10.1.2** (NEAR RPC same-URL 429 backoff before alternate), **10.1.1** (restored public barrel exports for webhook auth + JWT session/credential duration helpers; webhook factory helpers dual-exported at top level), **10.1.0** (`api_fetchpublickeybytes` historic Passport lookup), **10.0.5** (TypeScript entry types + package metadata), **10.0.4** (anchored permission globs in `isOperationPermitted`), **10.0.3** (AGPL-3.0-only), **10.0.2** (NEAR RPC deadlines + one logged alternate), **10.0.1** (dead-code scrub), **10.0.0** (JWT peer re-verification no longer re-applies login challenge max-age to `iat`).
 
 **Earlier:** Federated `login_server({ apiEndpoint })` (same SR/CR family), webhook SSRF controls, `enforceRateLimitFromClaims()` — also in [CHANGELOG.md](./CHANGELOG.md).
 
@@ -1698,6 +1698,30 @@ await roditClient.sendAgentHook(payload, req)
 | `/webhook` | Default webhook endpoint | General event notifications |
 | `/hooks/wake` | Trigger immediate heartbeat | Enqueue system event for main session |
 | `/hooks/agent` | Run isolated agent task | Execute background tasks with optional reply to messaging channels |
+
+### Webhook Send Failure Outcomes (10.1.3+)
+
+A failed send returns `{ isValid: false, error: { ... } }` whose fields tell you
+**which side broke** — no more parsing `"fetch failed"` strings:
+
+| Peer state | Result |
+|---|---|
+| Peer unreachable (DNS, refused, timeout, TLS) | `code: "WEBHOOK_SEND_ERROR"` + `causeCode` / `causeMessage` from the undici cause (`ENOTFOUND`, `ECONNREFUSED`, `ETIMEDOUT`, `ERR_TLS_*`, …) |
+| Peer reachable, answered non-2xx | `code: "WEBHOOK_PEER_HTTP_ERROR"` + `peerStatus` / `peerStatusText` (the peer's real HTTP status) |
+| Delivered and accepted | `isValid: true` |
+
+```javascript
+const result = await roditClient.sendWakeHook(payload, req)
+if (!result.isValid) {
+  if (result.error.peerStatus) {
+    // Peer answered — e.g. 401 signature rejected, 404 wrong path
+    console.error(`peer responded ${result.error.peerStatus}`)
+  } else if (result.error.causeCode) {
+    // No connection — e.g. 'ENETUNREACH' means this host has no route out
+    console.error(`transport failed: ${result.error.causeCode}`)
+  }
+}
+```
 
 ### Webhook Error Handling
 
