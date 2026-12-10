@@ -1626,8 +1626,15 @@ async function resolveOutboundWebhookSessionId(options = {}, req = null) {
            status: response.status,
            event,
          });
-   
-         throw new Error(`HTTP error! status: ${response.status}`);
+  
+         // Distinguishable outcome: the peer gateway IS reachable and answered
+         // with a non-2xx status — carry the peer status on the error so callers
+         // can tell "peer responded 4xx/5xx" apart from "no connection".
+         const peerHttpError = new Error(`HTTP error! status: ${response.status}`);
+         peerHttpError.code = "WEBHOOK_PEER_HTTP_ERROR";
+         peerHttpError.peerStatus = response.status;
+         peerHttpError.peerStatusText = response.statusText || "";
+         throw peerHttpError;
        }
    
        await response.text();
@@ -1708,13 +1715,32 @@ async function resolveOutboundWebhookSessionId(options = {}, req = null) {
          error
        );
        
-       // Return error result with requestId for tracing
+       // Return error result with requestId for tracing.
+       // Surface the undici cause (err.cause: ENOTFOUND / ECONNREFUSED /
+       // ETIMEDOUT / TLS errors) and any peer HTTP status so callers get
+       // distinguishable outcomes: no connection vs peer answered non-2xx.
+       const cause = error && typeof error === "object" ? error.cause : undefined;
+       const causeCode =
+         (cause && typeof cause === "object" ? cause.code : undefined) ||
+         (error && typeof error === "object" && error.code !== "UNKNOWN_ERROR"
+           ? error.code
+           : undefined);
+       const causeMessage = cause
+         ? cause instanceof Error
+           ? cause.message
+           : String(cause)
+         : undefined;
        return {
          isValid: false,
          error: {
            code: "WEBHOOK_SEND_ERROR",
            message: `Failed to send webhook: ${error.message}`,
            requestId,
+           ...(causeCode ? { causeCode } : {}),
+           ...(causeMessage ? { causeMessage } : {}),
+           ...(error && typeof error === "object" && error.peerStatus
+             ? { peerStatus: error.peerStatus }
+             : {}),
          },
        };
      }
