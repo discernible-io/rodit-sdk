@@ -14,7 +14,7 @@ npm packages for [**RODiT**](https://www.discernible.io) / IdentyClaw: NEAR NFT 
 | [@rodit/sign-file](https://www.npmjs.com/package/@rodit/sign-file) | [sign-file/](sign-file/) | **0.2.0** | [README](sign-file/README.md) — create `identyclaw.filesign.v1` detached packages |
 | [@rodit/verify-signature](https://www.npmjs.com/package/@rodit/verify-signature) | [verify-signature/](verify-signature/) | **0.3.1** | [README](verify-signature/README.md) — verify `identyclaw.filesign.v1` CLI (no Passport required) |
 
-**License:** [AGPL-3.0-only](LICENSE) · **Backlog:** [rodit-auth-be/TODO.md](rodit-auth-be/TODO.md)
+**License:** [AGPL-3.0-only](LICENSE) · **Backlog:** [rodit-auth-be/TODO-vegan-cramp-boots.md](rodit-auth-be/TODO-vegan-cramp-boots.md)
 
 ---
 
