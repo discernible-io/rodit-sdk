@@ -40,7 +40,8 @@ export interface RoditClientOptions {
 export interface LoginTimestampChallenge {
   timestamp: number;
   timestamp_iso: string;
-  nonce?: string;
+  /** Mandatory since 11.0.0 — the gate MUST issue it; login bodies omit it at their peril (400 LOGIN_NONCE_REQUIRED). */
+  nonce: string;
   [key: string]: unknown;
 }
 

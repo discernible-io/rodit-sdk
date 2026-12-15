@@ -2,6 +2,28 @@
 
 All notable changes to `@rodit/rodit-auth-be` are documented here.
 
+## [11.0.0] — 2026-12-15
+
+### Breaking
+
+- **Mandatory login nonce (CWE-294 / CWE-307 — CC-0001 residual closed):**
+  `POST /api/login` rejects bodies without a server-issued nonce
+  (`400 LOGIN_NONCE_REQUIRED`). The legacy no-nonce lane — replayable inside
+  the challenge max-age window — is removed. Sign
+  `identifier + timestamp_iso + nonce` from the same
+  `GET /api/login/timestamp` challenge. `login_portal` requires
+  `options.nonce`; the SDK's outbound `login_server` fails loudly
+  `LOGIN_NONCE_REQUIRED` when the target host's challenge route does not
+  issue one (host misconfiguration, distinct from a peer 401).
+- **Hosts:** wire `createLoginTimestampChallenge()` into
+  `GET /api/login/timestamp` and return `nonce` beside
+  `timestamp` / `timestamp_iso` before upgrading to ^11.
+- **NEP-413 logins unchanged:** `login_client_withnep413`'s `nonce` field is
+  the NEP-413 protocol field, not the login-challenge nonce.
+- **Known limitation (documented, unchanged):** the nonce replay cache is
+  process-local (`loginNonceReplayCache`); horizontally scaled instances need
+  a shared store (future work — see vegan-cramp-boots).
+
 ## [10.1.4] — 2026-12-10
 
 ### Docs

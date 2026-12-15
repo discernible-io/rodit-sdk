@@ -440,6 +440,32 @@ async function login_client(req, res) {
         message: nonceResult.error,
       });
     }
+    if (!nonceResult.nonce) {
+      // 11.0.0 breaking: the login nonce is mandatory (closes the
+      // CWE-294/307 replay residual — a captured legacy no-nonce body could
+      // previously mint JWTs within the max-age window).
+      const duration = Date.now() - startTime;
+      logger.metric("login_attempt_duration_ms", duration, {
+        component: "RoditAuth",
+        success: false,
+        result: "failure",
+        reason: "login_nonce_required",
+        error: "LOGIN_NONCE_REQUIRED",
+      });
+      logger.metric("failed_login_attempts_total", 1, {
+        component: "RoditAuth",
+        result: "failure",
+        reason: "LOGIN_NONCE_REQUIRED",
+      });
+      return respondLoginValidationFailure(res, {
+        silenceLoginFailures,
+        statusCode: 400,
+        requestId,
+        code: "LOGIN_NONCE_REQUIRED",
+        message:
+          "Login nonce required: fetch GET /api/login/timestamp (returns nonce beside timestamp/timestamp_iso), sign identifier + timestamp_iso + nonce, and send nonce in the login body. Legacy no-nonce logins are rejected since @rodit/rodit-auth-be 11.0.0.",
+      });
+    }
     const peer_nonce = nonceResult.nonce;
 
     logger.infoWithContext("Login request identifiers (sanitized)", {
@@ -1966,6 +1992,17 @@ async function login_portal(config_own_rodit, port, options = {}) {
           requestId
         };
       }
+      if (!nonceResult.nonce) {
+        // 11.0.0 breaking: mandatory login nonce (CWE-294/307). Portal logins
+        // must pass the server-issued nonce from the same login challenge.
+        return {
+          error:
+            "Login nonce required: fetch GET /api/login/timestamp and pass its nonce in options.nonce. Legacy no-nonce logins are rejected since @rodit/rodit-auth-be 11.0.0.",
+          errorCode: "LOGIN_NONCE_REQUIRED",
+          failureReason: "LOGIN_NONCE_REQUIRED",
+          requestId
+        };
+      }
       const nonce = nonceResult.nonce;
 
       const hasRoditId = roditid.length > 0;
@@ -2335,6 +2372,19 @@ async function login_portal(config_own_rodit, port, options = {}) {
           error: timestampError || "Missing or invalid options.timestamp",
           errorCode: timestampErrorCode || "INVALID_LOGIN_TIMESTAMP",
           failureReason: timestampErrorCode || "INVALID_LOGIN_TIMESTAMP",
+          requestId
+        };
+      }
+
+      if (!nonce) {
+        // 11.0.0 breaking: the server-issued nonce is mandatory. A challenge
+        // response without one means the target host's timestamp route is not
+        // upgraded (must call createLoginTimestampChallenge and return nonce).
+        return {
+          error:
+            "Login challenge from GET /api/login/timestamp returned no nonce. Since @rodit/rodit-auth-be 11.0.0 the nonce is mandatory (CWE-294/307): the target host must call createLoginTimestampChallenge() and return nonce beside timestamp/timestamp_iso.",
+          errorCode: "LOGIN_NONCE_REQUIRED",
+          failureReason: "LOGIN_NONCE_REQUIRED",
           requestId
         };
       }

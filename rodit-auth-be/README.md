@@ -44,9 +44,9 @@ Browser and wallet clients for these APIs use the companion package [`@rodit/rod
 | NEAR account CLI | [gennearaccount](https://github.com/discernible-io/gennearaccount) |
 | Product / mint | [discernible.io](https://www.discernible.io) · [purchase.identyclaw.com](https://purchase.identyclaw.com) |
 
-**Login `POST /api/login`:** Use **`accountid`** or **`roditid`** (exactly one non-empty), exactly one of **`timestamp`** or **`timestamp_iso`**, and **`base64url_signature`**. Sign UTF-8 bytes of `identifier + timestamp_iso` (legacy) or `identifier + timestamp_iso + nonce` when a challenge `nonce` is present. Reject deprecated keys such as **`signature`** and **`account_id`**. Challenges older than `API_DEFAULT_OPTIONS.TIMESTAMP_MAX_AGE` (default **300** seconds) are rejected. See [CHANGELOG.md](./CHANGELOG.md) and [TODO-vegan-cramp-boots.md](./TODO-vegan-cramp-boots.md) (CC-0001 residual: nonce still optional on the wire until hosts require it).
+**Login `POST /api/login`:** Use **`accountid`** or **`roditid`** (exactly one non-empty), exactly one of **`timestamp`** or **`timestamp_iso`**, a **`nonce`** (mandatory since **11.0.0**), and **`base64url_signature`**. Sign UTF-8 bytes of `identifier + timestamp_iso + nonce`. Reject deprecated keys such as **`signature`** and **`account_id`**. Challenges older than `API_DEFAULT_OPTIONS.TIMESTAMP_MAX_AGE` (default **300** seconds) are rejected; nonces are single-use and **required** — bodies without one are rejected `400 LOGIN_NONCE_REQUIRED`. See [CHANGELOG.md](./CHANGELOG.md) and [TODO-vegan-cramp-boots.md](./TODO-vegan-cramp-boots.md) (CC-0001 residual closed on the SDK side; hosts must wire the nonce into `GET /api/login/timestamp`).
 
-**Current release (10.1.x):** See [CHANGELOG.md](./CHANGELOG.md) for **10.1.4** (docs: distinguishable webhook send failure outcomes), **10.1.3** (distinguishable webhook send failures — `causeCode` / `causeMessage` from the undici cause and `peerStatus` via `WEBHOOK_PEER_HTTP_ERROR` when the peer answered non-2xx), **10.1.2** (NEAR RPC same-URL 429 backoff before alternate), **10.1.1** (restored public barrel exports for webhook auth + JWT session/credential duration helpers; webhook factory helpers dual-exported at top level), **10.1.0** (`api_fetchpublickeybytes` historic Passport lookup), **10.0.5** (TypeScript entry types + package metadata), **10.0.4** (anchored permission globs in `isOperationPermitted`), **10.0.3** (AGPL-3.0-only), **10.0.2** (NEAR RPC deadlines + one logged alternate), **10.0.1** (dead-code scrub), **10.0.0** (JWT peer re-verification no longer re-applies login challenge max-age to `iat`).
+**Current release (11.x):** See [CHANGELOG.md](./CHANGELOG.md) for **11.0.0** (**BREAKING** — mandatory login nonce: `POST /api/login` rejects no-nonce bodies `400 LOGIN_NONCE_REQUIRED`; hosts wire `createLoginTimestampChallenge()` into the challenge route), **10.1.4** (docs: distinguishable webhook send failure outcomes), **10.1.3** (distinguishable webhook send failures — `causeCode` / `causeMessage` from the undici cause and `peerStatus` via `WEBHOOK_PEER_HTTP_ERROR` when the peer answered non-2xx), **10.1.2** (NEAR RPC same-URL 429 backoff before alternate), **10.1.1** (restored public barrel exports for webhook auth + JWT session/credential duration helpers; webhook factory helpers dual-exported at top level), **10.1.0** (`api_fetchpublickeybytes` historic Passport lookup), **10.0.5** (TypeScript entry types + package metadata), **10.0.4** (anchored permission globs in `isOperationPermitted`), **10.0.3** (AGPL-3.0-only), **10.0.2** (NEAR RPC deadlines + one logged alternate), **10.0.1** (dead-code scrub), **10.0.0** (JWT peer re-verification no longer re-applies login challenge max-age to `iat`).
 
 **Earlier:** Federated `login_server({ apiEndpoint })` (same SR/CR family), webhook SSRF controls, `enforceRateLimitFromClaims()` — also in [CHANGELOG.md](./CHANGELOG.md).
 
@@ -128,8 +128,9 @@ async function startServer() {
 
     const { createLoginTimestampChallenge } = require('@rodit/rodit-auth-be');
     app.get('/api/login/timestamp', async (req, res) => {
-      // Returns { timestamp, timestamp_iso, nonce }. Hosts may omit nonce from the
-      // JSON response today; SDK accepts optional nonce on POST /api/login.
+      // Returns { timestamp, timestamp_iso, nonce }. MANDATORY since 11.0.0:
+      // the nonce MUST be returned (createLoginTimestampChallenge issues it);
+      // POST /api/login rejects bodies without it (400 LOGIN_NONCE_REQUIRED).
       const challenge = await createLoginTimestampChallenge();
       res.json({ ...challenge, requestId: req.requestId || ulid() });
     });
@@ -299,14 +300,14 @@ RODiT provides cryptographic mutual authentication using blockchain-verified ide
 
 #### Client Login Request
 
-For API login documentation, use **`accountid`** or **`roditid`** with HTTP `POST /api/login`. Send **exactly one** of `timestamp` or `timestamp_iso` (both or neither → `LOGIN_TIMESTAMP_AMBIGUOUS` / `INVALID_LOGIN_TIMESTAMP`). The signed payload is **`identifier + timestamp_iso`** (no separator). When the challenge includes a **`nonce`**, sign **`identifier + timestamp_iso + nonce`** and send that `nonce` in the body.
+For API login documentation, use **`accountid`** or **`roditid`** with HTTP `POST /api/login`. Send **exactly one** of `timestamp` or `timestamp_iso` (both or neither → `LOGIN_TIMESTAMP_AMBIGUOUS` / `INVALID_LOGIN_TIMESTAMP`). The signed payload is **`identifier + timestamp_iso + nonce`** (no separators) — the `nonce` is **mandatory since 11.0.0** and must come from the same `GET /api/login/timestamp` challenge.
 
 | Field | Description |
 |-------|-------------|
 | `timestamp` **or** `timestamp_iso` | Exactly one; from the same `GET /api/login/timestamp` challenge |
 | `base64url_signature` | Ed25519 detached signature (base64url) over the signing bytes above |
 | `accountid` or `roditid` | Exactly one non-empty login identifier |
-| `nonce` | Optional; when present, bound into the signature and single-use in-process |
+| `nonce` | **Required (11.0.0).** Bound into the signature; single-use in-process; missing → `400 LOGIN_NONCE_REQUIRED` |
 
 ```json
 {
@@ -346,7 +347,7 @@ Login challenges older than `API_DEFAULT_OPTIONS.TIMESTAMP_MAX_AGE` (default **3
 
 Security hardening in current implementation:
 - Login challenge max-age: `validateTimestamp` enforces `API_DEFAULT_OPTIONS.TIMESTAMP_MAX_AGE` (default 300 s).
-- Optional login `nonce`: when provided, bound into the signature and consumed once (`tryConsumeLoginNonce`). Hosts that omit nonce on `GET /api/login/timestamp` still allow legacy replay inside the max-age window — see [TODO-vegan-cramp-boots.md](./TODO-vegan-cramp-boots.md).
+- **Mandatory login `nonce` (11.0.0):** bound into the signature and consumed once (`tryConsumeLoginNonce`). Bodies without a server-issued nonce are rejected `400 LOGIN_NONCE_REQUIRED` — hosts must wire `createLoginTimestampChallenge()` into `GET /api/login/timestamp`. Replay-matrix tests live in the [api-test-scaffold](https://github.com/discernible-io/api-test-scaffold) — see [TODO-vegan-cramp-boots.md](./TODO-vegan-cramp-boots.md).
 - JWT compact parts must be canonical base64url (non-canonical encodings are rejected).
 - Session registration is enforced during JWT validation (unknown/inactive/expired sessions are rejected).
 - Server session length defaults to `SECURITY_OPTIONS.SESSION_TTL_SECONDS` (5200 s); see [Session lifetime and TTL](#session-lifetime-and-ttl).
@@ -2215,7 +2216,7 @@ Handle Express login requests from clients. Validates RODiT credentials and issu
 app.post('/api/login', (req, res) => roditClient.login_client(req, res))
 ```
 
-**Request Body:** `accountid` or `roditid` (exactly one non-empty), exactly one of `timestamp` or `timestamp_iso`, `base64url_signature` (or `roditid_base64url_signature`), and optional `nonce` when the challenge issued one.
+**Request Body:** `accountid` or `roditid` (exactly one non-empty), exactly one of `timestamp` or `timestamp_iso`, `base64url_signature` (or `roditid_base64url_signature`), and the **mandatory** `nonce` from the same challenge (missing → `400 LOGIN_NONCE_REQUIRED` since 11.0.0).
 
 **On success:**
 - Sets `req.authenticatedRoditId` to the **verified** peer token id (`peer_rodit.token_id`) — do not use `req.body.roditid` for app hooks
