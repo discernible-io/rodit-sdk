@@ -4,6 +4,18 @@ All notable changes to `@rodit/rodit-auth-be` are documented here.
 
 ## [11.0.0] — 2026-12-15
 
+### Reconciled from the registry (10.1.5 was published off-main on 12-11)
+
+- **Node 26 webhook send (`UND_ERR_INVALID_ARG`):** outbound webhook delivery
+  calls `undici.fetch` from the same package that builds the DNS-pinning
+  `Agent`, not Node's global `fetch` (Node 26 bundles undici 8 and rejects an
+  npm undici-6 dispatcher before any network I/O — live peers looked dead).
+  Backported from the 12-11 afar-elder-acorn deployment fix; was on npm
+  (10.1.5) but missing from main.
+- **Peer HTTP error classification refined:** peer non-2xx answers return
+  `error.code: "WEBHOOK_PEER_HTTP_ERROR"` top-level (transport failures keep
+  `WEBHOOK_SEND_ERROR` + `causeCode`) — `causeCode` is no longer double-stuffed.
+
 ### Breaking
 
 - **Mandatory login nonce (CWE-294 / CWE-307 — CC-0001 residual closed):**
