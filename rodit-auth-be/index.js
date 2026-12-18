@@ -1741,6 +1741,51 @@ class RoditClient {
   }
 
   /**
+   * Check whether a real own RODiT token was found for the implicit account.
+   *
+   * Returns false when initialization fell back to the minimal/partial
+   * configuration (no RODiT on-chain for the implicit account, or config not
+   * loaded at all). Callers use this at startup to decide whether the missing
+   * RODiT is fatal for their deployment (log the error and exit) or acceptable
+   * (e.g. signroot-only operation).
+   *
+   * @returns {Promise<boolean>} True only when own_rodit.token_id is a non-empty string
+   */
+  async hasOwnRodit() {
+    const requestId = ulid();
+
+    try {
+      const config_own_rodit = await this.stateManager.getConfigOwnRodit();
+      const hasRodit = !!(
+        config_own_rodit &&
+        config_own_rodit.own_rodit &&
+        typeof config_own_rodit.own_rodit.token_id === 'string' &&
+        config_own_rodit.own_rodit.token_id !== ''
+      );
+
+      logger.info('Own RODiT presence check', {
+        component: 'RoditClient',
+        method: 'hasOwnRodit',
+        requestId,
+        hasConfig: !!config_own_rodit,
+        hasOwnRodit: hasRodit,
+        configLevel: config_own_rodit?.configLevel || 'full'
+      });
+
+      return hasRodit;
+    } catch (error) {
+      logger.error('Failed to check own RODiT presence', {
+        component: 'RoditClient',
+        method: 'hasOwnRodit',
+        requestId,
+        error: error.message,
+        stack: error.stack
+      });
+      return false;
+    }
+  }
+
+  /**
    * Get portal URL for SignPortal operations
    * @param {string} serviceProviderId - Service provider ID
    * @param {number} port - Portal port

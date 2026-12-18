@@ -76,6 +76,11 @@ export declare class RoditClient {
   getRoditManager(): unknown;
   getSessionManager(): unknown;
   getLogger(): unknown;
+  /**
+   * True only when a real own RODiT token was found for the implicit account.
+   * False when initialization fell back to the minimal/partial configuration.
+   */
+  hasOwnRodit(): Promise<boolean>;
 }
 
 export declare function createLoginTimestampChallenge(

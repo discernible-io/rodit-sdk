@@ -2,6 +2,21 @@
 
 All notable changes to `@rodit/rodit-auth-be` are documented here.
 
+## [11.1.0] — 2026-12-18
+
+- **Own-RODiT presence is now an explicit, detectable state:** when no RODiT
+  token is found on-chain for the implicit account, `initializeRoditConfig`
+  still proceeds with the minimal/partial configuration (signroot works
+  without an initial RODiT), but the condition is now:
+  - logged at **error** level (`No RODiT instances found for implicit
+    account`) with an `own_rodit_not_found_total` metric instead of a warn,
+  - marked on the stored config as `configLevel: "partial"`.
+- **New `RoditClient.prototype.hasOwnRodit()`:** resolves `true` only when a
+  real own RODiT (`own_rodit.token_id`) was found for the implicit account;
+  `false` for the partial configuration. Host APIs call this at startup to
+  decide whether a missing RODiT is fatal for their deployment (log the error
+  and exit) or acceptable (signroot-only operation).
+
 ## [11.0.0] — 2026-12-15
 
 ### Reconciled from the registry (10.1.5 was published off-main on 12-11)
