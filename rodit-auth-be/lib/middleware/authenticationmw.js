@@ -1462,10 +1462,8 @@ async function login_client(req, res) {
   }
 
   /**
-   * Optional client-initiated access-credential refresh.
-   * Not required for default SERVER-INITIATED deployments: the server renews
-   * access JWTs on authenticated API calls and returns them via New-Token.
-   * Mount POST /api/refresh only for idle-client timers or CLIENT-INITIATED mode.
+   * Host-mounted POST /api/refresh handler. SDK clients renew by adopting
+   * New-Token on authenticated API calls.
    *
    * @param {Object} req - Express request object
    * @param {Object} res - Express response object

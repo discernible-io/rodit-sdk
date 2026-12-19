@@ -1,6 +1,6 @@
 {
   "name": "@rodit/rodit-auth-fe",
-  "version": "4.10.16",
+  "version": "5.0.0",
   "description": "Browser NEAR Passport / RODiT client: NEP-413 wallet login, on-chain ownership checks, and JWT sessions for agent APIs",
   "main": "index.js",
   "browser": "index.js",

@@ -1808,10 +1808,6 @@ function resolveCredentialExpirationUnix(now, sessionExpiration, own_rodit) {
       };
   
       let newToken = null;
-      const serverOrClient = String(
-        config.get("SECURITY_OPTIONS.SERVERORCLIENT", "SERVER-INITIATED")
-      ).toUpperCase();
-      const clientInitiatedRenewal = serverOrClient === "CLIENT-INITIATED";
       const forceCredentialRenewal = options.forceCredentialRenewal === true;
 
       if (forceCredentialRenewal) {
@@ -1834,66 +1830,50 @@ function resolveCredentialExpirationUnix(now, sessionExpiration, own_rodit) {
           throw renewFail;
         }
       } else if (!options.allowExpiredToken) {
-        if (clientInitiatedRenewal && !isExpired) {
-          // CLIENT-INITIATED: skip piggyback renewal; client must call /api/refresh.
-          newToken = null;
-        } else if (clientInitiatedRenewal && isExpired) {
-          logger.error(
-            "Token expired under CLIENT-INITIATED mode; client must refresh explicitly",
-            {
-              component: "JwtAuth",
-              method: "validate_jwt_token_be",
-              requestId,
-              jti: payload.jti,
-            }
-          );
-          throw new Error("Error 007: Token has expired and renewal failed");
-        } else {
-          // SERVER-INITIATED: renew on authenticate when eligible or expired
-          const renewalResult = await checkandrenew_jwt_token(
-            payload,
-            Math.floor(Date.now() / 1000),
-            requestId,
-            isExpired
-          );
-          newToken = renewalResult.newToken;
+        // Server-initiated renewal: piggyback on authenticate and return New-Token.
+        const renewalResult = await checkandrenew_jwt_token(
+          payload,
+          Math.floor(Date.now() / 1000),
+          requestId,
+          isExpired
+        );
+        newToken = renewalResult.newToken;
 
-          if (renewalResult.reason === "session_closed") {
-            throw new Error("Error 012: Session is not active");
-          }
+        if (renewalResult.reason === "session_closed") {
+          throw new Error("Error 012: Session is not active");
+        }
 
-          if (isExpired && !newToken) {
-            const renewalNow = Math.floor(Date.now() / 1000);
-            const sessionExpUnix =
-              payload.session_exp != null ? Number(payload.session_exp) : null;
-            const sessionStillActive =
-              Number.isFinite(sessionExpUnix) && sessionExpUnix > renewalNow;
+        if (isExpired && !newToken) {
+          const renewalNow = Math.floor(Date.now() / 1000);
+          const sessionExpUnix =
+            payload.session_exp != null ? Number(payload.session_exp) : null;
+          const sessionStillActive =
+            Number.isFinite(sessionExpUnix) && sessionExpUnix > renewalNow;
 
-            if (sessionStillActive) {
-              logger.warn(
-                "Credential expired and renewal failed but session still active; allowing request",
-                {
-                  component: "JwtAuth",
-                  method: "validate_jwt_token_be",
-                  requestId,
-                  jti: payload.jti,
-                  sessionExp: sessionExpUnix,
-                  now: renewalNow,
-                  renewalReason: renewalResult.reason || "renewal_failed",
-                }
-              );
-            } else {
-              logger.error("Token expired and renewal failed", {
+          if (sessionStillActive) {
+            logger.warn(
+              "Credential expired and renewal failed but session still active; allowing request",
+              {
                 component: "JwtAuth",
                 method: "validate_jwt_token_be",
                 requestId,
                 jti: payload.jti,
                 sessionExp: sessionExpUnix,
+                now: renewalNow,
                 renewalReason: renewalResult.reason || "renewal_failed",
-              });
+              }
+            );
+          } else {
+            logger.error("Token expired and renewal failed", {
+              component: "JwtAuth",
+              method: "validate_jwt_token_be",
+              requestId,
+              jti: payload.jti,
+              sessionExp: sessionExpUnix,
+              renewalReason: renewalResult.reason || "renewal_failed",
+            });
 
-              throw new Error("Error 007: Token has expired and renewal failed");
-            }
+            throw new Error("Error 007: Token has expired and renewal failed");
           }
         }
       } else if (isExpired) {

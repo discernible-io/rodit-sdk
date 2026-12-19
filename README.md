@@ -4,8 +4,8 @@ npm packages for [**RODiT**](https://www.discernible.io) / IdentyClaw: NEAR NFT 
 
 | Package | Directory | Version | Docs |
 |---------|-----------|---------|------|
-| [@rodit/rodit-auth-be](https://www.npmjs.com/package/@rodit/rodit-auth-be) | [rodit-auth-be/](rodit-auth-be/) | **11.1.0** | [README](rodit-auth-be/README.md) — server login, JWT, permissions, signed webhooks |
-| [@rodit/rodit-auth-fe](https://www.npmjs.com/package/@rodit/rodit-auth-fe) | [rodit-auth-fe/](rodit-auth-fe/) | **4.10.16** | [README](rodit-auth-fe/README.md) — browser / NEP-413 client |
+| [@rodit/rodit-auth-be](https://www.npmjs.com/package/@rodit/rodit-auth-be) | [rodit-auth-be/](rodit-auth-be/) | **12.0.0** | [README](rodit-auth-be/README.md) — server login, JWT, permissions, signed webhooks |
+| [@rodit/rodit-auth-fe](https://www.npmjs.com/package/@rodit/rodit-auth-fe) | [rodit-auth-fe/](rodit-auth-fe/) | **5.0.0** | [README](rodit-auth-fe/README.md) — browser / NEP-413 client |
 | [@rodit/hola-client](https://www.npmjs.com/package/@rodit/hola-client) | [hola-client/](hola-client/) | **0.1.5** | [README](hola-client/README.md) — create / sign HOLA lines |
 | [@rodit/hola-mfsk](https://www.npmjs.com/package/@rodit/hola-mfsk) | [hola-mfsk/](hola-mfsk/) | **0.1.2** | [README](hola-mfsk/README.md) — isomorphic 4-tone MFSK PHY (air HOLA) |
 | [@rodit/hola-qr](https://www.npmjs.com/package/@rodit/hola-qr) | [hola-qr/](hola-qr/) | **0.1.2** | [README](hola-qr/README.md) — QR payload parse/build + Node PNG/RGBA |

@@ -783,12 +783,6 @@ export class RoditAuthService {
 
     this.jwt_token = storedToken || null;
     this.tokenExpiration = storedExpiration ? parseInt(storedExpiration) : null;
-    this.refreshInterval = null;
-
-    // If we have a stored token, set up refresh
-    if (this.jwt_token && this.tokenExpiration) {
-      this.setupTokenRefresh();
-    }
   }
 
   async nearorg_wallet_tokensfromaccountid(wallet, contractId, accountId) {
@@ -1025,9 +1019,6 @@ export class RoditAuthService {
 
     localStorage.setItem("jwt_token", token);
     localStorage.setItem("tokenExpiration", exp.toString());
-
-    // Arm client-initiated refresh timer after login / New-Token absorption
-    this.setupTokenRefresh();
   }
 
   handleCallbackUrl(url) {
@@ -1060,71 +1051,7 @@ export class RoditAuthService {
     }
   }
 
-  setupTokenRefresh() {
-    if (this.refreshInterval) {
-      clearInterval(this.refreshInterval);
-    }
-
-    // Check every minute if token needs refresh
-    this.refreshInterval = setInterval(async () => {
-      try {
-        const now = Math.floor(Date.now() / 1000);
-        if (this.tokenExpiration && now > this.tokenExpiration - 300) {
-          await this.refreshToken();
-        }
-      } catch (error) {
-        logger.error("Token refresh failed:", {
-          component: "setupTokenRefresh",
-          error
-        });
-      }
-    }, 60000);
-  }
-
-  async refreshToken() {
-    try {
-      if (!this.jwt_token) {
-        throw new Error("No token to refresh");
-      }
-
-      const base = String(this.apiEndpoint || "").replace(/\/$/, "");
-      const response = await fetch(`${base}/api/refresh`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${this.jwt_token}`,
-          "Content-Type": "application/json",
-        },
-        credentials: "include",
-      });
-
-      if (!response.ok) {
-        throw new Error("Token refresh failed");
-      }
-
-      const body = await response.json().catch(() => ({}));
-      const headerToken = response.headers?.get?.("New-Token");
-      const token = body.token || body.jwt_token || headerToken;
-      if (!token) {
-        throw new Error("Token refresh failed: no token in response");
-      }
-      this.storeToken(token);
-
-      return token;
-    } catch (error) {
-      logger.error("Token refresh failed:", {
-        component: "refreshToken",
-        error
-      });
-      // Clear stored tokens on refresh failure
-      this.cleanup();
-      throw error;
-    }
-  }
-
   cleanup() {
-    if (this.refreshInterval) {
-      clearInterval(this.refreshInterval);
-    }
     this.jwt_token = null;
     this.tokenExpiration = null;
     localStorage.removeItem("jwt_token");
@@ -1191,11 +1118,11 @@ export class RoditAuthService {
       const newToken = response.headers.get("New-Token");
 
       if (newToken) {
-        this.jwt_token = newToken;
         try {
           const config = await this.roditAuth.get_rodit_config();
           if (!config) throw new Error("Client configuration not initialized");
           await this.roditAuth.validate_jwt_token(newToken, config.own_rodit);
+          this.storeToken(newToken);
         } catch (error) {
           throw new Error(`Token validation failed: ${error.message}`);
         }

@@ -50,8 +50,6 @@ export interface RoditClientOptions {
 export interface RoditRequestOptions extends Record<string, unknown> {
   /** API base to call; defaults to the client's own subjectuniqueidentifier_url. */
   baseUrl?: string;
-  /** On 401, refresh / re-login once against `baseUrl` and retry. Default true. */
-  autoRefresh?: boolean;
   /** Resolve a RoditFullResponse for every HTTP status instead of throwing on non-2xx. */
   fullResponse?: boolean;
   headers?: Record<string, string>;
@@ -63,12 +61,6 @@ export interface RoditFullResponse {
   headers: Record<string, string>;
   /** Parsed JSON when the body is JSON, raw text otherwise, null when empty. */
   body: unknown;
-}
-
-export interface RoditRefreshOptions {
-  refreshPath?: string;
-  preferLogin?: boolean;
-  baseUrl?: string;
 }
 
 export interface LoginTimestampChallenge {
@@ -104,7 +96,6 @@ export declare class RoditClient {
   ): Promise<RoditFullResponse>;
   request(method: string, path: string, data?: unknown, options?: RoditRequestOptions): Promise<unknown>;
   setTokenStore(store: RoditTokenStore | null): void;
-  refreshToken(options?: RoditRefreshOptions): Promise<string | null | undefined>;
   isOperationPermitted(method: string, path: string): boolean;
   isTokenValid(): boolean;
   isAuthenticated(): Promise<boolean>;

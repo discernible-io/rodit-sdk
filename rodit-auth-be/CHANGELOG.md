@@ -2,6 +2,23 @@
 
 All notable changes to `@rodit/rodit-auth-be` are documented here.
 
+## [12.0.0] — 2026-12-19
+
+Single session path: login, authenticated calls, adopt `New-Token`.
+
+- **BREAKING — `request()` no longer refreshes or re-logs in on 401.**
+  A 401 is returned to the caller. Routine renewal is the server
+  `New-Token` header, which `request()` still stores per API base.
+  `refreshToken()`, `autoRefresh`, and the 401 `tokenStore` reread are
+  removed. Shared stores are read on every call so sibling processes
+  present the JWT last written by login or `New-Token`.
+- **BREAKING — `CLIENT-INITIATED` no longer skips piggyback renewal.**
+  Authenticate always renews when eligible and returns `New-Token`.
+- **RODiT cache split:** `NEAR_RODIT_CACHE_TTL` (default 5 minutes) now
+  covers stable `rodit_token` metadata only. `owner_id`, token existence,
+  tokens-by-account, and owner-derived public keys use
+  `NEAR_RPC_CACHE_TTL` (default 5 seconds) on the same lookup path.
+
 ## [11.3.1] — 2026-12-19
 
 Additive; default `request()` behavior unchanged.

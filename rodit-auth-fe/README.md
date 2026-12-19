@@ -4,7 +4,7 @@ Browser SDK for RODiT (RRich Online Digital Token) authentication — NEAR walle
 
 **npm:** [https://www.npmjs.com/package/@rodit/rodit-auth-fe](https://www.npmjs.com/package/@rodit/rodit-auth-fe)  
 **Monorepo:** [discernible-io/rodit-sdk](../README.md) (this directory)  
-**Version:** 4.10.16 · **License:** AGPL-3.0-only · **Node:** >=20
+**Version:** 5.0.0 · **License:** AGPL-3.0-only · **Node:** >=20
 
 ```bash
 npm install @rodit/rodit-auth-fe
@@ -29,7 +29,7 @@ Point `apiEndpoint` at your target API base URL; the server must run [`@rodit/ro
 This SDK is designed for **browser environments only** and provides:
 - **NEP-413 Authentication**: NEAR wallet signature-based authentication
 - **RODiT Token Management**: Fetch and verify RODiT tokens from NEAR blockchain
-- **JWT Session Management**: Handle JWT tokens; absorb server `New-Token` renewals (default). Optional `POST /api/refresh` only if the host mounts it.
+- **JWT Session Management**: Handle JWT tokens; absorb server `New-Token` renewals.
 - **Cryptographic Verification**: Verify RODiT ownership and signatures
 - **State Management**: Browser-compatible session and state storage
 
@@ -177,7 +177,7 @@ const result = await roditAuth.handleLoginCallback(window.location.href);
 2. Validates signature against stored login data
 3. Sends authentication request to API server
 4. Receives and stores JWT token
-5. Optionally arms a client refresh timer (only useful if the API mounts `POST /api/refresh`; default renewal is server-initiated via `New-Token` on subsequent calls)
+5. Stores the JWT; later API calls adopt `New-Token` when the server renews
 
 ##### `fetchWithErrorHandling_fe(url, options)`
 
@@ -196,8 +196,7 @@ const response = await roditAuth.fetchWithErrorHandling_fe(
 
 **Features:**
 - Automatically adds JWT token to Authorization header
-- Absorbs server-initiated renewals from the `New-Token` response header (default)
-- Optional client timer may call `POST /api/refresh` only if the host exposes it
+- Absorbs server-initiated renewals from the `New-Token` response header
 - Comprehensive error logging
 - On success returns parsed JSON; on many failures **throws**, or returns `{ error, message }`
 
@@ -444,7 +443,7 @@ await roditAuth.login_server_withnep413({
 - **Nonce Generation**: Uses `window.crypto.getRandomValues()` for secure random nonce generation
 - **HTTPS Required**: Cryptographic operations require HTTPS context on main
 - **Ed25519 Signatures**: All RODiT ownership verification uses Ed25519 cryptography
-- **JWT Tokens**: Session tokens are JWT-based with automatic expiration. By default the **server** renews access credentials on authenticated requests (`New-Token`). Explicit `POST /api/refresh` is optional and normally unnecessary.
+- **JWT Tokens**: Session tokens are JWT-based with automatic expiration. The **server** renews access credentials on authenticated requests (`New-Token`). The client stores that header and sends it on the next call.
 
 ### Browser Limitations
 

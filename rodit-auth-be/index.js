@@ -183,14 +183,18 @@ class RoditClient {
 
   async _loadToken(baseUrl) {
     const key = this._tokenKey(baseUrl);
-    if (this._tokens.has(key)) {
-      return this._tokens.get(key);
-    }
+    // Shared store is the session source of truth so every process presents
+    // the JWT last written by login or New-Token absorption.
     if (this.tokenStore) {
       try {
         const stored = await this.tokenStore.get(key);
         if (stored) {
           this._tokens.set(key, stored);
+          if (this._isDefaultEndpoint(key)) {
+            this.jwt_token = stored;
+            this.stateManager.setJwtToken(stored);
+            this._sessionTokenBase = key;
+          }
           return stored;
         }
       } catch (error) {
@@ -202,6 +206,9 @@ class RoditClient {
         });
       }
     }
+    if (this._tokens.has(key)) {
+      return this._tokens.get(key);
+    }
     // Legacy single slot: only when it holds this base's token (a federated
     // login_server also writes it, and that JWT must not leave for another gate).
     if (
@@ -211,33 +218,6 @@ class RoditClient {
       return this.getSessionToken();
     }
     return null;
-  }
-
-  /**
-   * After a 401: adopt a different token another process wrote to the store.
-   * @returns {Promise<boolean>} true when a newer stored token was adopted
-   */
-  async _adoptStoredToken(baseUrl, rejectedToken) {
-    if (!this.tokenStore) {
-      return false;
-    }
-    const key = this._tokenKey(baseUrl);
-    let stored = null;
-    try {
-      stored = await this.tokenStore.get(key);
-    } catch {
-      return false;
-    }
-    if (!stored || stored === rejectedToken) {
-      return false;
-    }
-    this._tokens.set(key, stored);
-    if (this._isDefaultEndpoint(key)) {
-      this.jwt_token = stored;
-      this.stateManager.setJwtToken(stored);
-      this._sessionTokenBase = key;
-    }
-    return true;
   }
 
   async _saveToken(baseUrl, token) {
@@ -780,7 +760,6 @@ class RoditClient {
    * @param {Object} [data] - Request data
    * @param {Object} [roptions] - Additional roptions; other keys pass through to fetch
    * @param {string} [roptions.baseUrl] - API base to call (default: own subjectuniqueidentifier_url)
-   * @param {boolean} [roptions.autoRefresh=true] - On 401, refresh/re-login once and retry
    * @param {boolean} [roptions.fullResponse=false] - Resolve `{ ok, status, headers, body }`
    *   for every HTTP status instead of throwing on non-2xx; `body` is parsed JSON or raw text
    * @param {Object} [roptions.headers] - Extra request headers
@@ -810,9 +789,8 @@ class RoditClient {
 
     const {
       baseUrl: baseUrlOption,
-      autoRefresh,
+      autoRefresh: _ignoredAutoRefresh,
       fullResponse,
-      _storeReread,
       headers: extraHeaders,
       ...fetchOptions
     } = roptions;
@@ -935,16 +913,7 @@ class RoditClient {
             : [],
         });
 
-        if (response.status === 401 && autoRefresh !== false) {
-          // Another process sharing the tokenStore may already hold a newer
-          // session: try it before minting one (a login rotates the session
-          // for every holder of the old token).
-          if (!_storeReread && (await this._adoptStoredToken(baseUrl, jwt_token))) {
-            return this.request(method, path, data, { ...roptions, _storeReread: true });
-          }
-        }
-
-        if (fullResponse && !(response.status === 401 && autoRefresh !== false)) {
+        if (fullResponse) {
           let body = rawBody;
           try {
             body = rawBody ? JSON.parse(rawBody) : null;
@@ -964,19 +933,6 @@ class RoditClient {
           error.timestamp = new Date().toISOString();
           throw error;
         } else if (response.status === 401) {
-          // Token might be expired, try to refresh
-          if (autoRefresh !== false) {
-            logger.debug('Attempting to refresh authentication token', {
-              component: 'RoditClient',
-              method: 'request',
-              requestId
-            });
-
-            await this.refreshToken({ baseUrl });
-            
-            // Retry the request once with the new token
-            return this.request(method, path, data, { ...roptions, autoRefresh: false });
-          }
           const error = new Error('Authentication failed');
           error.statusCode = 401;
           error.code = 'AUTHENTICATION_FAILED';
@@ -1262,10 +1218,9 @@ class RoditClient {
   }
 
   /**
-   * Optional Express handler for client-initiated token refresh (POST /api/refresh).
-   * Normally unnecessary: default SERVER-INITIATED mode renews credentials on
-   * authenticate and returns New-Token. Mount only for idle-client refresh or
-   * when SECURITY_OPTIONS.SERVERORCLIENT=CLIENT-INITIATED.
+   * Express handler for POST /api/refresh. SDK clients renew by adopting
+   * New-Token on authenticated calls; this handler remains for hosts that
+   * already mounted the route.
    *
    * @param {Object} req - Express request object
    * @param {Object} res - Express response object
@@ -2124,78 +2079,6 @@ class RoditClient {
       this.rateLimitState.requestCount = 0;
       this.rateLimitState.windowStart = Date.now();
     }
-  }
-  
-  /**
-   * Refresh the access credential. Prefers optional peer POST /api/refresh when
-   * available; otherwise falls back to full `login_server`. Under default
-   * SERVER-INITIATED deployments, routine renewal is handled by the server via
-   * New-Token on authenticated calls — this method is for explicit refresh or
-   * re-login after hard expiry.
-   * @param {Object} [options]
-   * @param {string} [options.refreshPath='/api/refresh'] - Refresh endpoint path
-   * @param {boolean} [options.preferLogin=false] - Force re-login instead of refresh
-   * @param {string} [options.baseUrl] - API base whose session to refresh (default: own endpoint)
-   * @returns {Promise<string>} New token
-   */
-  async refreshToken(options = {}) {
-    const refreshPath = options.refreshPath || '/api/refresh';
-    const preferLogin = options.preferLogin === true;
-    const base = this._tokenKey(
-      options.baseUrl ||
-        this.apiendpoint ||
-        config.get('API_DEFAULT_OPTIONS.API_ENDPOINT', '') ||
-        ''
-    );
-
-    logger.debug('Refreshing authentication token', {
-      component: 'RoditClient',
-      method: 'refreshToken',
-      refreshPath,
-      preferLogin,
-      baseUrl: base
-    });
-
-    const currentToken = base ? await this._loadToken(base) : this.jwt_token;
-    if (!preferLogin && currentToken && base) {
-      try {
-        const url = `${base}${
-          refreshPath.startsWith('/') ? refreshPath : `/${refreshPath}`
-        }`;
-        const refreshResponse = await fetch(url, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${currentToken}`,
-            'Content-Type': 'application/json',
-          },
-        });
-        if (refreshResponse.ok) {
-          const body = await refreshResponse.json().catch(() => ({}));
-          const headerToken =
-            typeof refreshResponse.headers?.get === 'function'
-              ? refreshResponse.headers.get('New-Token')
-              : null;
-          const newToken = body.token || body.jwt_token || headerToken;
-          if (newToken) {
-            await this._saveToken(base, newToken);
-            return newToken;
-          }
-        }
-      } catch (refreshError) {
-        logger.warn('Client-initiated refresh failed; falling back to login_server', {
-          component: 'RoditClient',
-          method: 'refreshToken',
-          error: refreshError.message
-        });
-      }
-    }
-
-    if (base && !this._isDefaultEndpoint(base)) {
-      const login = await this.login_server({ apiEndpoint: base });
-      return login.jwt_token;
-    }
-    await this.login_server();
-    return this.getSessionToken();
   }
   
   /**
