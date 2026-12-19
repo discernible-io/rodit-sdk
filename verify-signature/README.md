@@ -1,6 +1,6 @@
 # @rodit/verify-signature
 
-**Version:** 0.3.1 · Depends on `@rodit/rodit-auth-be` **^10.1.2** for `--rpc` chain reads + tip-first publickey key@time. · **License:** AGPL-3.0-only · **Node:** >=20
+**Version:** 0.3.2 · Depends on `@rodit/rodit-auth-be` **^11.3.1** for `--rpc` chain reads + tip-first publickey key@time. · **License:** AGPL-3.0-only · **Node:** >=20
 
 ```bash
 npx @rodit/verify-signature report --path ./doc.pdf --sig ./doc.filesign.json

@@ -1,6 +1,6 @@
 # @rodit/verify-hola
 
-**Version:** 0.1.9 · Depends on `@rodit/rodit-auth-be` **^10.0.5** for `--rpc` chain reads. · **License:** AGPL-3.0-only · **Node:** >=20
+**Version:** 0.1.10 · Depends on `@rodit/rodit-auth-be` **^11.3.1** for `--rpc` chain reads. · **License:** AGPL-3.0-only · **Node:** >=20
 
 ```bash
 npx @rodit/verify-hola report "HOLA/MUNDO/..."
