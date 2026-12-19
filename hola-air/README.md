@@ -1,5 +1,6 @@
 # @rodit/hola-air
 
+**Version:** 0.1.0 · **License:** AGPL-3.0-only · **Node:** >=20
 Short **HEY** air-challenge wire used before a full signed HOLA drop over QR or MFSK.
 
 ```

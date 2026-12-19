@@ -1,5 +1,6 @@
 # @rodit/hola-mfsk
 
+**Version:** 0.1.2 · **License:** AGPL-3.0-only · **Node:** >=20
 Isomorphic **4-tone MFSK** physical layer for IdentyClaw HOLA over the air / voice path.
 
 > **Face ≠ proof.** This package moves framed text (usually a HOLA line or short `HEY/…` challenge). Presentation (Anam / LiveKit face) is not trust. Trust is the live HOLA line (or a short guest offer URL from `POST /api/hola/offer`). Classic dit-dah Morse is **not** the product.

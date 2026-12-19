@@ -1,5 +1,6 @@
 # @rodit/hola-qr
 
+**Version:** 0.1.2 · **License:** AGPL-3.0-only · **Node:** >=20
 IdentyClaw **QR payload** parse/build plus **Node** PNG/RGBA encode for LiveKit `agent-qr` frames.
 
 > **Face ≠ proof.** A QR carries a HOLA deep link or a short guest offer URL (`/o/{26}`). Anam/LiveKit face tracks are presentation only. The API mints proof **strings**, not pixels.
