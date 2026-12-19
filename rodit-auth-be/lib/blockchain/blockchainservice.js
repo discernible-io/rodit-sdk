@@ -261,6 +261,13 @@ async function fetchNearRpc(jsonBody, options = {}) {
 // Single TTL setting for all RPC caches (in milliseconds)
 // Default value is defined centrally in configsdk.FALLBACK_DEFAULTS
 const NEAR_RPC_CACHE_TTL = parseInt(config.get("NEAR_RPC_CACHE_TTL"));
+// Separate, longer TTL for RODiT identity lookups (on-chain token metadata).
+// Falls back to NEAR_RPC_CACHE_TTL when unset/invalid so existing deployments
+// that explicitly configured only the old setting keep their behavior.
+const _roditTtlRaw = parseInt(config.get("NEAR_RODIT_CACHE_TTL"));
+const NEAR_RODIT_CACHE_TTL = Number.isFinite(_roditTtlRaw) && _roditTtlRaw >= 0
+  ? _roditTtlRaw
+  : NEAR_RPC_CACHE_TTL;
 
 const _rpcCache = new Map();
 function _cacheGet(key) {
@@ -1034,9 +1041,9 @@ const PayloadNEP413Schema = {
         method: "rodit_token",
         data_found: hasValidData ? "true" : "false"
       });
-      // Cache successful lookups only
+      // Cache successful lookups only (RODiT identity TTL - token metadata is stable)
       if (hasValidData) {
-        _cacheSet(cacheKey, rodit, NEAR_RPC_CACHE_TTL);
+        _cacheSet(cacheKey, rodit, NEAR_RODIT_CACHE_TTL);
       }
       return rodit;
     } catch (error) {
@@ -1521,8 +1528,8 @@ const PayloadNEP413Schema = {
         success: true,
         tokenCount: resultStruct.length,
       });
-      // Cache successful lookups
-      _cacheSet(cacheKey, rodit, NEAR_RPC_CACHE_TTL);
+      // Cache successful lookups (RODiT identity TTL - token metadata is stable)
+      _cacheSet(cacheKey, rodit, NEAR_RODIT_CACHE_TTL);
       return rodit;
     } catch (error) {
       const duration = Date.now() - startTime;
@@ -1678,8 +1685,8 @@ const PayloadNEP413Schema = {
         component: "BlockchainService",
         success: true,
       });
-      // Cache result using unified TTL setting
-      _cacheSet(cacheKey, result, NEAR_RPC_CACHE_TTL);
+      // Cache result (RODiT identity TTL - derived from on-chain token lookup)
+      _cacheSet(cacheKey, result, NEAR_RODIT_CACHE_TTL);
       return result;
     } catch (error) {
       const duration = Date.now() - startTime;
@@ -1795,7 +1802,7 @@ async function nearorg_rpc_rodit_owner(token_id){
   }
   const parsed = await response.json();
   logger.metric("near_rpc_calls",duration,{result:"success",method:"rodit_token_owner"});
-  if(parsed.result && parsed.result.result){ const buf = Buffer.from(parsed.result.result,"base64"); const value = JSON.parse(new TextDecoder().decode(buf)); _cacheSet(cacheKey, value, NEAR_RPC_CACHE_TTL); return value; }
+  if(parsed.result && parsed.result.result){ const buf = Buffer.from(parsed.result.result,"base64"); const value = JSON.parse(new TextDecoder().decode(buf)); _cacheSet(cacheKey, value, NEAR_RODIT_CACHE_TTL); return value; }
   return null;
 }
 

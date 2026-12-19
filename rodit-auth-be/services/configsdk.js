@@ -308,7 +308,12 @@ const FALLBACK_DEFAULTS = {
   // Session cleanup configuration
   SESSION_CLEANUP_INTERVAL: 500000, // Milliseconds
   SESSION_TOKEN_RETENTION_PERIOD: 5000000,  // Seconds
-  NEAR_RPC_CACHE_TTL: 5000, // Milliseconds
+  NEAR_RPC_CACHE_TTL: 5000, // Milliseconds (short-lived RPC results: block timestamps, account state, access keys)
+  // Long TTL for RODiT identity lookups (rodit_by_id, tokens-by-account, rodit_owner,
+  // rodit-lookup public keys). RODiT token metadata lives on-chain for weeks and is
+  // immutable while a token is live; caching it for seconds forced a re-fetch on
+  // nearly every authenticated request and dominated NEAR RPC spend.
+  NEAR_RODIT_CACHE_TTL: 300000, // Milliseconds
   // Session validation cache TTL (milliseconds) - trades security for performance
   // Lower values = more secure but more storage lookups
   // Higher values = faster but longer window after logout where token may still work
