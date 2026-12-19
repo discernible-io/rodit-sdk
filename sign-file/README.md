@@ -1,6 +1,6 @@
 # @rodit/sign-file
 
-**Version:** 0.1.1 · Depends on `@rodit/hola-client` **^0.1.2** for NEAR key + holanonce fetch. · **License:** AGPL-3.0-only · **Node:** >=20
+**Version:** 0.2.0 · Depends on `@rodit/hola-client` **^0.1.5** for NEAR key + holanonce fetch. · **License:** AGPL-3.0-only · **Node:** >=20
 
 ```bash
 npx @rodit/sign-file sign --path ./doc.pdf --addressee PEER \
