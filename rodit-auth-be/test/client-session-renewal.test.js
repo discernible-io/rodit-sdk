@@ -123,6 +123,116 @@ describe("RoditClient.request session handling", () => {
   });
 });
 
+describe("RoditClient.request fullResponse + shared store (11.3.1)", () => {
+  let prevFetch;
+
+  beforeEach(() => {
+    prevFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = prevFetch;
+  });
+
+  it("returns status, headers and raw text bodies", async () => {
+    const client = makeClient(memoryStore({ [GATE]: "t.jwt" }));
+    globalThis.fetch = async () =>
+      new Response("# skill\n", { status: 201, headers: { "content-type": "text/markdown", "X-A": "1" } });
+    const out = await client.request("GET", "/skill.md", null, { baseUrl: GATE, fullResponse: true });
+    assert.equal(out.ok, true);
+    assert.equal(out.status, 201);
+    assert.equal(out.body, "# skill\n");
+    assert.equal(out.headers["x-a"], "1");
+  });
+
+  it("resolves (does not throw) non-2xx with the parsed body", async () => {
+    const client = makeClient(memoryStore({ [GATE]: "t.jwt" }));
+    globalThis.fetch = async () => jsonResponse(409, { error: { code: "CAS_CONFLICT" } });
+    const out = await client.request("PATCH", "/v1/x", { a: 1 }, { baseUrl: GATE, fullResponse: true });
+    assert.equal(out.ok, false);
+    assert.equal(out.status, 409);
+    assert.equal(out.body.error.code, "CAS_CONFLICT");
+  });
+
+  it("returns the final 401 envelope when autoRefresh is off", async () => {
+    const client = makeClient(memoryStore({ [GATE]: "t.jwt" }));
+    globalThis.fetch = async () => jsonResponse(401, { error: { code: "UNAUTHORIZED" } });
+    const out = await client.request("GET", "/v1/tip", null, {
+      baseUrl: GATE,
+      fullResponse: true,
+      autoRefresh: false,
+    });
+    assert.equal(out.status, 401);
+  });
+
+  it("on 401 adopts a newer token from the store before logging in", async () => {
+    const store = memoryStore({ [GATE]: "old.jwt" });
+    const client = makeClient(store);
+    let logins = 0;
+    client.login_server = async () => {
+      logins += 1;
+      return { jwt_token: "x" };
+    };
+    assert.equal(await client._loadToken(GATE), "old.jwt");
+    store.data.set(GATE, "other-process.jwt");
+    const seen = [];
+    globalThis.fetch = async (_url, opts) => {
+      seen.push(opts.headers.Authorization);
+      return opts.headers.Authorization === "Bearer other-process.jwt"
+        ? jsonResponse(200, { ok: true })
+        : jsonResponse(401, {});
+    };
+    const out = await client.request("GET", "/v1/tip", null, { baseUrl: GATE, fullResponse: true });
+    assert.equal(out.status, 200);
+    assert.equal(logins, 0);
+    assert.deepEqual(seen, ["Bearer old.jwt", "Bearer other-process.jwt"]);
+  });
+});
+
+describe("RoditClient federated token isolation (11.3.1)", () => {
+  const authMw = require("../lib/middleware/authenticationmw");
+  let prevFetch;
+  let prevLogin;
+
+  beforeEach(() => {
+    prevFetch = globalThis.fetch;
+    prevLogin = authMw.login_server;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = prevFetch;
+    authMw.login_server = prevLogin;
+  });
+
+  it("never sends a federated gate's JWT to the own endpoint", async () => {
+    const client = makeClient(memoryStore());
+    client.stateManager.getConfigOwnRodit = async () => ({
+      own_rodit: { token_id: "me", metadata: { subjectuniqueidentifier_url: OWN } },
+    });
+    authMw.login_server = async (_cfg, opts) => ({
+      jwt_token: opts.apiEndpoint === GATE ? "gate.jwt" : "own.jwt",
+    });
+
+    await client.login_server({ apiEndpoint: GATE });
+    assert.equal(await client.getSessionToken(), "gate.jwt"); // legacy slot unchanged
+
+    const sent = [];
+    globalThis.fetch = async (url, opts) => {
+      sent.push({ url, auth: opts.headers.Authorization || null });
+      if (url.startsWith(OWN) && opts.headers.Authorization !== "Bearer own.jwt") {
+        return jsonResponse(401, {});
+      }
+      return jsonResponse(200, { ok: true });
+    };
+    await client.request("GET", "/v1/me", null);
+
+    for (const s of sent.filter((x) => x.url.startsWith(OWN))) {
+      assert.notEqual(s.auth, "Bearer gate.jwt", `leaked to ${s.url}`);
+    }
+    assert.equal(sent.at(-1).auth, "Bearer own.jwt");
+  });
+});
+
 describe("RoditClient.refreshToken", () => {
   let prevFetch;
 

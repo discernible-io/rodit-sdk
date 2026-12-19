@@ -2,6 +2,28 @@
 
 All notable changes to `@rodit/rodit-auth-be` are documented here.
 
+## [11.3.1] — 2026-12-19
+
+Additive; default `request()` behavior unchanged.
+
+- **`request(..., { fullResponse: true })`:** resolves `{ ok, status,
+  headers, body }` for every HTTP status instead of throwing on non-2xx.
+  `body` is parsed JSON, raw text for non-JSON (e.g. `text/markdown`), or
+  `null` when empty. The default mode still returns only the parsed JSON
+  body, so 201 vs 200 and text bodies were not visible to integrators that
+  proxy API calls.
+- **401 re-reads the `tokenStore` before logging in:** when another process
+  sharing the store already holds a newer session, `request()` retries with
+  it instead of minting a new one. A login rotates the session for every
+  holder of the old token, so processes sharing a store (a long-lived
+  sidecar plus short-lived CLIs) no longer invalidate each other in turn.
+- **Fix — federated JWT could be sent to the own endpoint (11.3.0):**
+  `login_server({ apiEndpoint })` still writes the legacy single session
+  slot (`getSessionToken()` unchanged), and `request()` fell back to that
+  slot for the own endpoint when no per-gate token existed — sending the
+  federated gate's JWT (and the follow-up `/api/refresh`) to the home API.
+  The fallback now applies only when the slot holds the own endpoint's token.
+
 ## [11.3.0] — 2026-12-19
 
 Client-side session management, so integrators stop hand-rolling JWT caches

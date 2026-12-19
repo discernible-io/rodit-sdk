@@ -125,6 +125,7 @@ class RoditClient {
     // Session JWTs keyed by API base URL. The optional tokenStore persists them
     // so short-lived processes (CLIs, per-call workers) share one session.
     this._tokens = new Map();
+    this._sessionTokenBase = null;
     this.tokenStore = null;
     if (rcoptions.tokenStore) {
       this.setTokenStore(rcoptions.tokenStore);
@@ -201,10 +202,42 @@ class RoditClient {
         });
       }
     }
-    if (this._isDefaultEndpoint(key)) {
+    // Legacy single slot: only when it holds this base's token (a federated
+    // login_server also writes it, and that JWT must not leave for another gate).
+    if (
+      this._isDefaultEndpoint(key) &&
+      (!this._sessionTokenBase || this._sessionTokenBase === key)
+    ) {
       return this.getSessionToken();
     }
     return null;
+  }
+
+  /**
+   * After a 401: adopt a different token another process wrote to the store.
+   * @returns {Promise<boolean>} true when a newer stored token was adopted
+   */
+  async _adoptStoredToken(baseUrl, rejectedToken) {
+    if (!this.tokenStore) {
+      return false;
+    }
+    const key = this._tokenKey(baseUrl);
+    let stored = null;
+    try {
+      stored = await this.tokenStore.get(key);
+    } catch {
+      return false;
+    }
+    if (!stored || stored === rejectedToken) {
+      return false;
+    }
+    this._tokens.set(key, stored);
+    if (this._isDefaultEndpoint(key)) {
+      this.jwt_token = stored;
+      this.stateManager.setJwtToken(stored);
+      this._sessionTokenBase = key;
+    }
+    return true;
   }
 
   async _saveToken(baseUrl, token) {
@@ -220,6 +253,7 @@ class RoditClient {
     if (this._isDefaultEndpoint(key)) {
       this.jwt_token = token || null;
       this.stateManager.setJwtToken(token || null);
+      this._sessionTokenBase = token ? key : null;
     }
     if (this.tokenStore) {
       try {
@@ -747,8 +781,10 @@ class RoditClient {
    * @param {Object} [roptions] - Additional roptions; other keys pass through to fetch
    * @param {string} [roptions.baseUrl] - API base to call (default: own subjectuniqueidentifier_url)
    * @param {boolean} [roptions.autoRefresh=true] - On 401, refresh/re-login once and retry
+   * @param {boolean} [roptions.fullResponse=false] - Resolve `{ ok, status, headers, body }`
+   *   for every HTTP status instead of throwing on non-2xx; `body` is parsed JSON or raw text
    * @param {Object} [roptions.headers] - Extra request headers
-   * @returns {Promise<Object>} API response
+   * @returns {Promise<Object>} API response (parsed JSON body, or the fullResponse envelope)
    */
   async request(method, path, data = null, roptions = {}) {
     if (!this.initialized) {
@@ -775,6 +811,8 @@ class RoditClient {
     const {
       baseUrl: baseUrlOption,
       autoRefresh,
+      fullResponse,
+      _storeReread,
       headers: extraHeaders,
       ...fetchOptions
     } = roptions;
@@ -849,6 +887,13 @@ class RoditClient {
         });
       }
 
+      const envelope = (body) => ({
+        ok: response.ok,
+        status: response.status,
+        headers: Object.fromEntries(response.headers.entries()),
+        body,
+      });
+
       if (!response.ok) {
         const rawBody = await response.text();
         let responseData = {};
@@ -889,6 +934,25 @@ class RoditClient {
             ? Object.keys(responseData)
             : [],
         });
+
+        if (response.status === 401 && autoRefresh !== false) {
+          // Another process sharing the tokenStore may already hold a newer
+          // session: try it before minting one (a login rotates the session
+          // for every holder of the old token).
+          if (!_storeReread && (await this._adoptStoredToken(baseUrl, jwt_token))) {
+            return this.request(method, path, data, { ...roptions, _storeReread: true });
+          }
+        }
+
+        if (fullResponse && !(response.status === 401 && autoRefresh !== false)) {
+          let body = rawBody;
+          try {
+            body = rawBody ? JSON.parse(rawBody) : null;
+          } catch {
+            /* keep raw text */
+          }
+          return envelope(body);
+        }
 
         // Handle specific error types
         if (response.status === 429) {
@@ -935,6 +999,17 @@ class RoditClient {
         error.requestId = requestId;
         error.timestamp = new Date().toISOString();
         throw error;
+      }
+
+      if (fullResponse) {
+        const rawBody = await response.text();
+        let body = rawBody;
+        try {
+          body = rawBody ? JSON.parse(rawBody) : null;
+        } catch {
+          /* keep raw text */
+        }
+        return envelope(body);
       }
 
       const responseData = await response.json().catch(() => ({}));
@@ -997,6 +1072,8 @@ class RoditClient {
     
     // Also cache locally for quick access
     this.jwt_token = token;
+    // Caller-set token: base unknown, treated as the own endpoint (legacy).
+    this._sessionTokenBase = null;
     
     return true;
   }
@@ -1345,12 +1422,12 @@ class RoditClient {
       if (loginResult.jwt_token) {
         this.jwt_token = loginResult.jwt_token;
         this.setSessionToken(loginResult.jwt_token);
-        await this._saveToken(
+        const loginBase =
           lsoptions.apiEndpoint ||
-            this.apiendpoint ||
-            config_own_rodit.own_rodit?.metadata?.subjectuniqueidentifier_url,
-          loginResult.jwt_token
-        );
+          this.apiendpoint ||
+          config_own_rodit.own_rodit?.metadata?.subjectuniqueidentifier_url;
+        await this._saveToken(loginBase, loginResult.jwt_token);
+        this._sessionTokenBase = this._tokenKey(loginBase) || null;
 
         const fromJwt = sessionFieldsFromJwt(loginResult.jwt_token);
         const nowSec = Math.floor(Date.now() / 1000);
