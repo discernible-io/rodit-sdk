@@ -2,6 +2,38 @@
 
 All notable changes to `@rodit/rodit-auth-be` are documented here.
 
+## [11.3.0] — 2026-12-19
+
+Client-side session management, so integrators stop hand-rolling JWT caches
+and renewal (atelier relic-quota-evict). Additive; existing callers keep
+working.
+
+- **`RoditClient.request()` adopts `New-Token`:** a renewed JWT returned on
+  any response is stored and used on the next call. Previously the header
+  was ignored, so clients kept presenting the expired token and the gate
+  re-ran renewal on every request.
+- **Per-gate sessions:** `request(method, path, data, { baseUrl })` targets
+  any API base (default: own `subjectuniqueidentifier_url`). Tokens are kept
+  per base URL. On 401 the client refreshes / re-logs into **that** base
+  (`login_server({ apiEndpoint })`) and retries once — it no longer re-logs
+  into the own endpoint for a federated call.
+- **Pluggable `tokenStore`:** `new RoditClient({ tokenStore })` or
+  `client.setTokenStore(store)`, with `get(baseUrl)` / `set(baseUrl, token |
+  null)` (sync or async). Lets short-lived processes share one persisted
+  session. `login_server`, renewals, refresh and logout write through it.
+- **Fix — `refreshToken()` never used `/api/refresh`:** it read
+  `this.apiEndpoint` while `init()` sets `this.apiendpoint`, so it always
+  fell back to a full login. Now resolves the base correctly and accepts
+  `options.baseUrl`.
+- **Fix — caller headers dropped Authorization:** `request()` spread the
+  raw options after the merged headers, so passing `options.headers`
+  replaced `Authorization`, `X-Request-ID` and version headers. SDK-only
+  options (`baseUrl`, `autoRefresh`) are no longer passed to `fetch`.
+- Types: `RoditTokenStore`, `RoditRequestOptions`, `RoditRefreshOptions`,
+  `setTokenStore()`, `refreshToken()`.
+
+Note: 11.2.0 (`NEAR_RODIT_CACHE_TTL`) shipped without a changelog entry.
+
 ## [11.1.0] — 2026-12-18
 
 - **Own-RODiT presence is now an explicit, detectable state:** when no RODiT

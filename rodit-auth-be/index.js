@@ -121,6 +121,14 @@ class RoditClient {
     this.credentialsFilePath = rcoptions.credentialsFilePath;
     // Set API version from config (env var), constructor option, or config default
     this.apiVersion = rcoptions.apiVersion || config.get('API_VERSION');
+
+    // Session JWTs keyed by API base URL. The optional tokenStore persists them
+    // so short-lived processes (CLIs, per-call workers) share one session.
+    this._tokens = new Map();
+    this.tokenStore = null;
+    if (rcoptions.tokenStore) {
+      this.setTokenStore(rcoptions.tokenStore);
+    }
     
     // Create test instance of stateManager if in test mode
     if (this.testMode) {
@@ -151,6 +159,81 @@ class RoditClient {
     });
   }
 
+
+  /**
+   * Persist session JWTs outside process memory.
+   * @param {{get: function(string): (string|null|Promise<string|null>), set: function(string, (string|null)): (void|Promise<void>)}|null} store
+   *   Keyed by API base URL (no trailing slash). `set(key, null)` clears.
+   */
+  setTokenStore(store) {
+    if (store != null && (typeof store.get !== 'function' || typeof store.set !== 'function')) {
+      throw new TypeError('tokenStore must implement get(baseUrl) and set(baseUrl, token)');
+    }
+    this.tokenStore = store || null;
+  }
+
+  _tokenKey(baseUrl) {
+    return String(baseUrl || '').replace(/\/+$/, '');
+  }
+
+  _isDefaultEndpoint(key) {
+    return !!this.apiendpoint && key === this._tokenKey(this.apiendpoint);
+  }
+
+  async _loadToken(baseUrl) {
+    const key = this._tokenKey(baseUrl);
+    if (this._tokens.has(key)) {
+      return this._tokens.get(key);
+    }
+    if (this.tokenStore) {
+      try {
+        const stored = await this.tokenStore.get(key);
+        if (stored) {
+          this._tokens.set(key, stored);
+          return stored;
+        }
+      } catch (error) {
+        logger.warn('tokenStore.get failed', {
+          component: 'RoditClient',
+          method: '_loadToken',
+          baseUrl: key,
+          error: error.message
+        });
+      }
+    }
+    if (this._isDefaultEndpoint(key)) {
+      return this.getSessionToken();
+    }
+    return null;
+  }
+
+  async _saveToken(baseUrl, token) {
+    const key = this._tokenKey(baseUrl);
+    if (!key) {
+      return;
+    }
+    if (token) {
+      this._tokens.set(key, token);
+    } else {
+      this._tokens.delete(key);
+    }
+    if (this._isDefaultEndpoint(key)) {
+      this.jwt_token = token || null;
+      this.stateManager.setJwtToken(token || null);
+    }
+    if (this.tokenStore) {
+      try {
+        await this.tokenStore.set(key, token || null);
+      } catch (error) {
+        logger.warn('tokenStore.set failed', {
+          component: 'RoditClient',
+          method: '_saveToken',
+          baseUrl: key,
+          error: error.message
+        });
+      }
+    }
+  }
 
   /**
    * Get configuration object
@@ -661,7 +744,10 @@ class RoditClient {
    * @param {string} method - HTTP method
    * @param {string} path - API path
    * @param {Object} [data] - Request data
-   * @param {Object} [roptions] - Additional roptions
+   * @param {Object} [roptions] - Additional roptions; other keys pass through to fetch
+   * @param {string} [roptions.baseUrl] - API base to call (default: own subjectuniqueidentifier_url)
+   * @param {boolean} [roptions.autoRefresh=true] - On 401, refresh/re-login once and retry
+   * @param {Object} [roptions.headers] - Extra request headers
    * @returns {Promise<Object>} API response
    */
   async request(method, path, data = null, roptions = {}) {
@@ -686,27 +772,34 @@ class RoditClient {
       await this.applyRateLimit();
     }
 
-    const url = new URL(path, this.apiendpoint).toString();
+    const {
+      baseUrl: baseUrlOption,
+      autoRefresh,
+      headers: extraHeaders,
+      ...fetchOptions
+    } = roptions;
+    const baseUrl = this._tokenKey(baseUrlOption || this.apiendpoint);
+    const url = new URL(path, `${baseUrl}/`).toString();
     const headers = {
       'Content-Type': 'application/json',
       'X-Request-ID': requestId,
-      ...roptions.headers
+      ...extraHeaders
     };
     
     // Apply API version headers
     const versionHeaders = versionManager.getVersionHeaders();
     Object.assign(headers, versionHeaders);
 
-    // Get current session token
-    const jwt_token = await this.getSessionToken();
+    // Get current session token for this API base
+    const jwt_token = await this._loadToken(baseUrl);
     if (jwt_token) {
       headers['Authorization'] = `Bearer ${jwt_token}`;
     }
 
     const config = {
+      ...fetchOptions,
       method,
-      headers,
-      ...roptions
+      headers
     };
 
     if (data) {
@@ -725,6 +818,21 @@ class RoditClient {
       // Update rate limit counters
       if (this.rateLimitState) {
         this.rateLimitState.requestCount++;
+      }
+
+      // Server-initiated renewal: adopt the re-minted JWT so the next call
+      // stops presenting the expired one.
+      const renewedToken =
+        typeof response.headers?.get === 'function'
+          ? response.headers.get('New-Token')
+          : null;
+      if (renewedToken && renewedToken !== jwt_token) {
+        await this._saveToken(baseUrl, renewedToken);
+        logger.info('Authentication token renewed from New-Token header', {
+          component: 'RoditClient',
+          method: 'request',
+          requestId
+        });
       }
       
       // Handle rate limiting response headers if present
@@ -793,14 +901,14 @@ class RoditClient {
           throw error;
         } else if (response.status === 401) {
           // Token might be expired, try to refresh
-          if (roptions.autoRefresh !== false) {
+          if (autoRefresh !== false) {
             logger.debug('Attempting to refresh authentication token', {
               component: 'RoditClient',
               method: 'request',
               requestId
             });
 
-            await this.refreshToken();
+            await this.refreshToken({ baseUrl });
             
             // Retry the request once with the new token
             return this.request(method, path, data, { ...roptions, autoRefresh: false });
@@ -962,6 +1070,11 @@ class RoditClient {
     
     // Also clear JWT token from stateManager
     this.stateManager.setJwtToken(null);
+
+    // Drop the persisted own-endpoint session so it is not resent after logout.
+    if (this.apiendpoint) {
+      Promise.resolve(this._saveToken(this.apiendpoint, null)).catch(() => {});
+    }
     
     return true;
   }
@@ -1232,6 +1345,12 @@ class RoditClient {
       if (loginResult.jwt_token) {
         this.jwt_token = loginResult.jwt_token;
         this.setSessionToken(loginResult.jwt_token);
+        await this._saveToken(
+          lsoptions.apiEndpoint ||
+            this.apiendpoint ||
+            config_own_rodit.own_rodit?.metadata?.subjectuniqueidentifier_url,
+          loginResult.jwt_token
+        );
 
         const fromJwt = sessionFieldsFromJwt(loginResult.jwt_token);
         const nowSec = Math.floor(Date.now() / 1000);
@@ -1939,50 +2058,50 @@ class RoditClient {
    * @param {Object} [options]
    * @param {string} [options.refreshPath='/api/refresh'] - Refresh endpoint path
    * @param {boolean} [options.preferLogin=false] - Force re-login instead of refresh
+   * @param {string} [options.baseUrl] - API base whose session to refresh (default: own endpoint)
    * @returns {Promise<string>} New token
    */
   async refreshToken(options = {}) {
     const refreshPath = options.refreshPath || '/api/refresh';
     const preferLogin = options.preferLogin === true;
+    const base = this._tokenKey(
+      options.baseUrl ||
+        this.apiendpoint ||
+        config.get('API_DEFAULT_OPTIONS.API_ENDPOINT', '') ||
+        ''
+    );
 
     logger.debug('Refreshing authentication token', {
       component: 'RoditClient',
       method: 'refreshToken',
       refreshPath,
-      preferLogin
+      preferLogin,
+      baseUrl: base
     });
 
-    if (!preferLogin && this.jwt_token) {
+    const currentToken = base ? await this._loadToken(base) : this.jwt_token;
+    if (!preferLogin && currentToken && base) {
       try {
-        const base =
-          this.apiEndpoint ||
-          config.get('API_DEFAULT_OPTIONS.API_ENDPOINT', '') ||
-          '';
-        if (base) {
-          const url = `${String(base).replace(/\/$/, '')}${
-            refreshPath.startsWith('/') ? refreshPath : `/${refreshPath}`
-          }`;
-          const refreshResponse = await fetch(url, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${this.jwt_token}`,
-              'Content-Type': 'application/json',
-            },
-          });
-          if (refreshResponse.ok) {
-            const body = await refreshResponse.json().catch(() => ({}));
-            const headerToken =
-              typeof refreshResponse.headers?.get === 'function'
-                ? refreshResponse.headers.get('New-Token')
-                : null;
-            const newToken = body.token || body.jwt_token || headerToken;
-            if (newToken) {
-              this.jwt_token = newToken;
-              if (typeof this.setSessionToken === 'function') {
-                await this.setSessionToken(newToken);
-              }
-              return newToken;
-            }
+        const url = `${base}${
+          refreshPath.startsWith('/') ? refreshPath : `/${refreshPath}`
+        }`;
+        const refreshResponse = await fetch(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${currentToken}`,
+            'Content-Type': 'application/json',
+          },
+        });
+        if (refreshResponse.ok) {
+          const body = await refreshResponse.json().catch(() => ({}));
+          const headerToken =
+            typeof refreshResponse.headers?.get === 'function'
+              ? refreshResponse.headers.get('New-Token')
+              : null;
+          const newToken = body.token || body.jwt_token || headerToken;
+          if (newToken) {
+            await this._saveToken(base, newToken);
+            return newToken;
           }
         }
       } catch (refreshError) {
@@ -1994,6 +2113,10 @@ class RoditClient {
       }
     }
 
+    if (base && !this._isDefaultEndpoint(base)) {
+      const login = await this.login_server({ apiEndpoint: base });
+      return login.jwt_token;
+    }
     await this.login_server();
     return this.getSessionToken();
   }
