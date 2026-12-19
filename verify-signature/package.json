@@ -16,7 +16,7 @@
     }
   },
   "dependencies": {
-    "@rodit/rodit-auth-be": "^11.2.0",
+    "@rodit/rodit-auth-be": "^11.3.1",
     "tweetnacl": "^1.0.3"
   },
   "engines": {
