@@ -4,7 +4,7 @@ Node.js / Express SDK for RODiT-based mutual authentication, authorization, sess
 
 **npm:** [https://www.npmjs.com/package/@rodit/rodit-auth-be](https://www.npmjs.com/package/@rodit/rodit-auth-be)  
 **Monorepo:** [discernible-io/rodit-sdk](https://github.com/discernible-io/rodit-sdk) (this directory)  
-**Version:** 10.1.2 · **License:** AGPL-3.0-only · **Author:** Discernible IO · **Node:** >=20
+**Version:** 11.2.0 · **License:** AGPL-3.0-only · **Author:** Discernible IO · **Node:** >=20
 
 ```bash
 npm install @rodit/rodit-auth-be
