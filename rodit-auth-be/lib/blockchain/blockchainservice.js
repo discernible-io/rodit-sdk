@@ -1728,13 +1728,13 @@ const PayloadNEP413Schema = {
         
         // Emit metrics for dashboards
         logger.metric("public_key_fetch_duration_ms", duration, {
-          method: "rodit_lookup",
+          method: "rodit_tokens_for_owner",
           component: "BlockchainService",
           success: false,
           error: "NO_VALID_RODIT",
         });
         logger.metric("public_key_fetch_errors_total", 1, {
-          method: "rodit_lookup",
+          method: "rodit_tokens_for_owner",
           component: "BlockchainService",
           error: "NO_VALID_RODIT",
         });
@@ -1751,7 +1751,7 @@ const PayloadNEP413Schema = {
           {
             result: "error",
             error_type: "NO_VALID_RODIT",
-            method: "rodit_lookup",
+            method: "rodit_tokens_for_owner",
             duration
           }
         );
@@ -1770,7 +1770,7 @@ const PayloadNEP413Schema = {
 
       // Emit metrics for dashboards
       logger.metric("public_key_fetch_duration_ms", duration, {
-        method: "rodit_lookup",
+        method: "rodit_tokens_for_owner",
         component: "BlockchainService",
         success: true,
       });
@@ -1931,78 +1931,6 @@ async function nearorg_rpc_rodit_owner(token_id){
     return cacheOwner(decoded.owner_id);
   }
   throw nearRpcFailure(response.status, "NEAR RPC rodit_token returned no result");
-}
-
-/**
- * Retrieves a nonce for a RODiT token from the agent-auth contract
- * @param {string} token_id
- * @returns {Promise<string>} nonce
- */
-async function nearorg_rpc_getnonce(token_id) {
-  const requestId = ulid();
-  const startTime = Date.now();
-  const baseContext = createLogContext("BlockchainService","nearorg_rpc_getnonce",{requestId,token_id});
-  const args = { token_id };
-  const argsBase64 = Buffer.from(JSON.stringify(args)).toString("base64");
-  const json_data = {jsonrpc:"2.0", id:CONSTANTS.NEAR_CONTRACT_ID, method:"query", params:{request_type:"call_function", finality:"final", account_id:CONSTANTS.NEAR_CONTRACT_ID, method_name:"get_nonce", args_base64:argsBase64 }};
-  const response = await fetchNearRpc(json_data, {
-    operation: "nearorg_rpc_getnonce",
-    requestId
-  });
-  const duration = Date.now()-startTime;
-  if(!response.ok){
-    logger.warnWithContext("NEAR RPC get-nonce HTTP error", {
-      ...baseContext,
-      operation: "nearorg_rpc_getnonce",
-      sourceId: "BlockchainService.nearorg_rpc_getnonce",
-      result: "source_error",
-      resultText: `HTTP ${response.status}`,
-      statusCode: response.status
-    });
-    logger.metric("near_rpc_calls", duration,{result:"failure",method:"get_nonce",status_code:response.status});
-    throw new Error(`HTTP ${response.status}`);
-  }
-  const parsed = await response.json();
-  logger.metric("near_rpc_calls", duration,{result:"success",method:"get_nonce"});
-  if(parsed.result && parsed.result.result){ return Buffer.from(parsed.result.result,"base64").toString(); }
-  return null;
-}
-
-/**
- * Verifies a signature for RODiT Authentication
- * @param {string} token_id
- * @param {string} nonce
- * @param {string} sig - base58 or hex signature
- * @returns {Promise<boolean>} verification result
- */
-async function nearorg_rpc_verifysignature(token_id, nonce, sig) {
-  const requestId = ulid();
-  const startTime = Date.now();
-  const baseContext = createLogContext("BlockchainService","nearorg_rpc_verifysignature",{requestId,token_id});
-  const args = { token_id, nonce, sig };
-  const argsBase64 = Buffer.from(JSON.stringify(args)).toString("base64");
-  const json_data = {jsonrpc:"2.0", id:CONSTANTS.NEAR_CONTRACT_ID, method:"query", params:{request_type:"call_function", finality:"final", account_id:CONSTANTS.NEAR_CONTRACT_ID, method_name:"verify_signature", args_base64:argsBase64 }};
-  const response = await fetchNearRpc(json_data, {
-    operation: "nearorg_rpc_verifysignature",
-    requestId
-  });
-  const duration = Date.now()-startTime;
-  if(!response.ok){
-    logger.warnWithContext("NEAR RPC verify-signature HTTP error", {
-      ...baseContext,
-      operation: "nearorg_rpc_verifysignature",
-      sourceId: "BlockchainService.nearorg_rpc_verifysignature",
-      result: "source_error",
-      resultText: `HTTP ${response.status}`,
-      statusCode: response.status
-    });
-    logger.metric("near_rpc_calls", duration,{result:"failure",method:"verify_signature",status_code:response.status});
-    throw new Error(`HTTP ${response.status}`);
-  }
-  const parsed = await response.json();
-  logger.metric("near_rpc_calls", duration,{result:"success",method:"verify_signature"});
-  if(parsed.result && parsed.result.result){ return Buffer.from(parsed.result.result,"base64").toString() === 'true'; }
-  return false;
 }
 
 const DEFAULT_IDENTYCLAW_API_BASE = "https://api.identyclaw.com";
@@ -2327,8 +2255,6 @@ module.exports = {
     nearorg_rpc_fetchpublickeybytes,
     nearorg_rpc_accesskeys,
     nearorg_rpc_rodit_owner,
-    nearorg_rpc_getnonce,
-    nearorg_rpc_verifysignature,
     api_fetchpublickeybytes,
     getIdentyclawApiBase,
     publicKeyBytesFromPublickeyBody,

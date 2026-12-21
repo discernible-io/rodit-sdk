@@ -520,13 +520,13 @@ async function nearorg_rpc_fetchpublickeybytes(accountId, rpcUrl = null, contrac
 
       // Emit metrics for Grafana dashboards
       logger.metric("public_key_fetch_duration_ms", duration, {
-        method: "rodit_lookup",
+        method: "rodit_tokens_for_owner",
         component: "BlockchainService",
         success: false,
         error: "NO_VALID_RODIT",
       });
       logger.metric("public_key_fetch_errors_total", 1, {
-        method: "rodit_lookup",
+        method: "rodit_tokens_for_owner",
         component: "BlockchainService",
         error: "NO_VALID_RODIT",
       });
@@ -548,7 +548,7 @@ async function nearorg_rpc_fetchpublickeybytes(accountId, rpcUrl = null, contrac
 
     // Emit metrics for Grafana dashboards
     logger.metric("public_key_fetch_duration_ms", duration, {
-      method: "rodit_lookup",
+      method: "rodit_tokens_for_owner",
       component: "BlockchainService",
       success: true,
     });
