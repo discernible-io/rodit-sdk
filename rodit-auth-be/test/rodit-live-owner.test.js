@@ -28,16 +28,7 @@ function methodName(body) {
   return parsed?.params?.method_name || parsed?.method;
 }
 
-function methodNotFoundResponse() {
-  return rpcResponse({
-    result: {
-      error: "wasm execution failed with error: MethodResolveError(MethodNotFound)",
-      logs: [],
-    },
-  });
-}
-
-describe("RODiT live owner fallback when rodit_token_owner is missing", () => {
+describe("RODiT live owner from rodit_token", () => {
   let blockchain;
   let originalFetch;
   let calls;
@@ -55,7 +46,7 @@ describe("RODiT live owner fallback when rodit_token_owner is missing", () => {
     delete process.env.NEAR_RODIT_CACHE_TTL;
   });
 
-  it("keeps a live token when rodit_token_owner returns MethodNotFound", async () => {
+  it("refreshes owner_id from rodit_token on the short TTL", async () => {
     calls = [];
     let owner = "alice.near";
     global.fetch = async (_url, opts) => {
@@ -72,9 +63,6 @@ describe("RODiT live owner fallback when rodit_token_owner is missing", () => {
           },
         });
       }
-      if (method === "rodit_token_owner") {
-        return methodNotFoundResponse();
-      }
       throw new Error(`unexpected RPC ${method}`);
     };
 
@@ -88,8 +76,8 @@ describe("RODiT live owner fallback when rodit_token_owner is missing", () => {
     assert.equal(live.token_id, "passportpassport");
     assert.equal(live.owner_id, "alice.near");
     assert.equal(live.metadata.jwt_duration, "3600");
-    assert.ok(calls.includes("rodit_token_owner"));
-    assert.ok(calls.filter((m) => m === "rodit_token").length >= 2);
+    assert.ok(calls.every((m) => m === "rodit_token"));
+    assert.ok(calls.length >= 2);
 
     owner = "bob.near";
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -100,7 +88,7 @@ describe("RODiT live owner fallback when rodit_token_owner is missing", () => {
     assert.equal(transferred.metadata.jwt_duration, "3600");
   });
 
-  it("still treats a missing rodit_token as an absent RODiT", async () => {
+  it("treats a null rodit_token as an absent RODiT", async () => {
     let present = true;
     global.fetch = async (_url, opts) => {
       const method = methodName(opts.body);
@@ -117,9 +105,6 @@ describe("RODiT live owner fallback when rodit_token_owner is missing", () => {
           },
         });
       }
-      if (method === "rodit_token_owner") {
-        return methodNotFoundResponse();
-      }
       throw new Error(`unexpected RPC ${method}`);
     };
 
@@ -134,13 +119,22 @@ describe("RODiT live owner fallback when rodit_token_owner is missing", () => {
     assert.equal(missing.owner_id, "");
   });
 
-  it("throws NearRpcError when rodit_token_owner fails for a reason other than MethodNotFound", async () => {
+  it("throws NearRpcError when a live rodit_token refresh fails", async () => {
     delete require.cache[require.resolve("../lib/blockchain/blockchainservice.js")];
     blockchain = require("../lib/blockchain/blockchainservice");
 
+    let failLiveRead = false;
     global.fetch = async (_url, opts) => {
       const method = methodName(opts.body);
       if (method === "rodit_token") {
+        if (failLiveRead) {
+          return rpcResponse({
+            result: {
+              error: "wasm execution failed with error: FunctionCallError(HostError(GuestPanic { panic_msg: \"boom\" }))",
+              logs: [],
+            },
+          });
+        }
         return rpcResponse({
           result: {
             result: rpcBytes({
@@ -151,20 +145,13 @@ describe("RODiT live owner fallback when rodit_token_owner is missing", () => {
           },
         });
       }
-      if (method === "rodit_token_owner") {
-        return rpcResponse({
-          result: {
-            error: "wasm execution failed with error: FunctionCallError(HostError(GuestPanic { panic_msg: \"boom\" }))",
-            logs: [],
-          },
-        });
-      }
       throw new Error(`unexpected RPC ${method}`);
     };
 
     const first = await blockchain.nearorg_rpc_tokenfromroditid("errorpassport");
     assert.equal(first.token_id, "errorpassport");
 
+    failLiveRead = true;
     await new Promise((resolve) => setTimeout(resolve, 40));
 
     await assert.rejects(

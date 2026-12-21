@@ -2,6 +2,12 @@
 
 All notable changes to `@rodit/rodit-auth-be` are documented here.
 
+## [12.1.2] — 2026-12-21
+
+- **Live owner lookup reads `rodit_token.owner_id`.** A null `rodit_token`
+  still means the RODiT is gone. View/RPC failures throw `NearRpcError`
+  (bearer path: 503 `NEAR_RPC_UNAVAILABLE`).
+
 ## [12.1.1] — 2026-12-21
 
 - **Fix — live owner check no longer treats a missing `rodit_token_owner`
