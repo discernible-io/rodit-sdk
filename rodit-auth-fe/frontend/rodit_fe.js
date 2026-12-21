@@ -783,6 +783,13 @@ export class RoditAuthService {
 
     this.jwt_token = storedToken || null;
     this.tokenExpiration = storedExpiration ? parseInt(storedExpiration) : null;
+    this.refreshInterval = null;
+
+    // Idle tabs never hit the API, so they never absorb New-Token. Arm a
+    // conservative refresh before JWT exp when a stored session is present.
+    if (this.jwt_token && this.tokenExpiration) {
+      this.setupTokenRefresh();
+    }
   }
 
   async nearorg_wallet_tokensfromaccountid(wallet, contractId, accountId) {
@@ -1019,6 +1026,9 @@ export class RoditAuthService {
 
     localStorage.setItem("jwt_token", token);
     localStorage.setItem("tokenExpiration", exp.toString());
+
+    // Re-arm idle refresh after login / New-Token absorption
+    this.setupTokenRefresh();
   }
 
   handleCallbackUrl(url) {
@@ -1051,7 +1061,76 @@ export class RoditAuthService {
     }
   }
 
+  setupTokenRefresh() {
+    if (this.refreshInterval) {
+      clearInterval(this.refreshInterval);
+    }
+
+    // Check every minute; refresh when less than five minutes remain.
+    this.refreshInterval = setInterval(async () => {
+      try {
+        const now = Math.floor(Date.now() / 1000);
+        if (this.tokenExpiration && now > this.tokenExpiration - 300) {
+          await this.refreshToken();
+        }
+      } catch (error) {
+        logger.error("Token refresh failed:", {
+          component: "setupTokenRefresh",
+          error
+        });
+      }
+    }, 60000);
+  }
+
+  async refreshToken() {
+    try {
+      if (!this.jwt_token) {
+        throw new Error("No token to refresh");
+      }
+
+      const base = String(this.apiEndpoint || "").replace(/\/$/, "");
+      const response = await fetch(`${base}/api/refresh`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${this.jwt_token}`,
+          "Content-Type": "application/json",
+        },
+        credentials: "include",
+      });
+
+      if (!response.ok) {
+        throw new Error("Token refresh failed");
+      }
+
+      const body = await response.json().catch(() => ({}));
+      const headerToken = response.headers?.get?.("New-Token");
+      const token = body.token || body.jwt_token || headerToken;
+      if (!token) {
+        throw new Error("Token refresh failed: no token in response");
+      }
+      this.storeToken(token);
+
+      return token;
+    } catch (error) {
+      logger.error("Token refresh failed:", {
+        component: "refreshToken",
+        error
+      });
+      const now = Math.floor(Date.now() / 1000);
+      // Keep an unexpired JWT so a transient /api/refresh miss does not
+      // wipe a live session. Drop it only after exp.
+      if (!this.tokenExpiration || now >= this.tokenExpiration) {
+        this.cleanup();
+      }
+      throw error;
+    }
+  }
+
   cleanup() {
+    if (this.refreshInterval) {
+      clearInterval(this.refreshInterval);
+      this.refreshInterval = null;
+    }
     this.jwt_token = null;
     this.tokenExpiration = null;
     localStorage.removeItem("jwt_token");

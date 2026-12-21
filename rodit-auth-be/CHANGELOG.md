@@ -2,6 +2,24 @@
 
 All notable changes to `@rodit/rodit-auth-be` are documented here.
 
+## [12.1.0] — 2026-12-21
+
+Restore SDK-owned 401 re-login. Routine renewal stays server `New-Token`.
+
+- **`request()` re-logins on 401 again (default `autoRefresh: true`).**
+  On 401 the client re-reads `tokenStore` and retries if a sibling process
+  already wrote a newer JWT. If the stored token is unchanged, it calls
+  `refreshToken({ baseUrl })` (optional `POST /api/refresh`, else
+  `login_server` for that gate) and retries once. `autoRefresh: false`
+  returns the 401 to the caller. Callers that added a 12.0 remint loop
+  must remove it or they will login twice.
+- **Thrown 401 includes the API `error.code`** (`INVALIDATED_TOKEN`, …)
+  instead of only `AUTHENTICATION_FAILED` / `Authentication failed`.
+- **Bearer validation preserves NEAR RPC failures.** `validate_jwt_token_be`
+  rethrows `NearRpcError` (and RPC 429/5xx/timeout) with `name` / `code` /
+  `status` intact. `authenticate_apicall` maps those to
+  **503 `NEAR_RPC_UNAVAILABLE`**, not **403 `INVALID_TOKEN`**.
+
 ## [12.0.0] — 2026-12-19
 
 Single session path: login, authenticated calls, adopt `New-Token`.

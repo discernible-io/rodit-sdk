@@ -109,9 +109,34 @@ describe("RoditClient.request session handling", () => {
     assert.equal(seen.method, "POST");
     assert.equal(seen.baseUrl, undefined);
     assert.equal(seen.autoRefresh, undefined);
+    assert.equal(seen._storeReread, undefined);
   });
 
-  it("on 401 fails without refresh or login", async () => {
+  it("on 401 re-logs into the requested gate (not the own endpoint) and retries once", async () => {
+    const store = memoryStore({ [GATE]: "dead.jwt" });
+    const client = makeClient(store);
+    const logins = [];
+    client.login_server = async (opts = {}) => {
+      logins.push(opts.apiEndpoint);
+      await client._saveToken(opts.apiEndpoint, "fresh.jwt");
+      return { success: true, jwt_token: "fresh.jwt" };
+    };
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url, auth: opts.headers.Authorization });
+      if (url.endsWith("/api/refresh")) return jsonResponse(401, {});
+      if (opts.headers.Authorization === "Bearer dead.jwt") return jsonResponse(401, {});
+      return jsonResponse(200, { ok: true });
+    };
+
+    const out = await client.request("GET", "/v1/tip", null, { baseUrl: GATE });
+
+    assert.deepEqual(out, { ok: true });
+    assert.deepEqual(logins, [GATE]);
+    assert.equal(calls.at(-1).auth, "Bearer fresh.jwt");
+    assert.equal(store.data.get(GATE), "fresh.jwt");
+  });
+
+  it("on 401 with autoRefresh off surfaces the API error code", async () => {
     const store = memoryStore({ [GATE]: "dead.jwt" });
     const client = makeClient(store);
     let logins = 0;
@@ -119,19 +144,17 @@ describe("RoditClient.request session handling", () => {
       logins += 1;
       return { success: true, jwt_token: "fresh.jwt" };
     };
-    globalThis.fetch = async (url, opts) => {
-      calls.push({ url, auth: opts.headers.Authorization });
-      return jsonResponse(401, { error: { code: "UNAUTHORIZED" } });
-    };
+    globalThis.fetch = async () =>
+      jsonResponse(401, { error: { code: "INVALIDATED_TOKEN", message: "Token has been invalidated" } });
 
     await assert.rejects(
-      () => client.request("GET", "/v1/tip", null, { baseUrl: GATE }),
-      (err) => err.statusCode === 401 && err.code === "AUTHENTICATION_FAILED"
+      () => client.request("GET", "/v1/tip", null, { baseUrl: GATE, autoRefresh: false }),
+      (err) =>
+        err.statusCode === 401 &&
+        err.code === "INVALIDATED_TOKEN" &&
+        /invalidated/i.test(err.message)
     );
     assert.equal(logins, 0);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].auth, "Bearer dead.jwt");
-    assert.equal(typeof client.refreshToken, "undefined");
   });
 });
 
@@ -166,14 +189,41 @@ describe("RoditClient.request fullResponse + shared store", () => {
     assert.equal(out.body.error.code, "CAS_CONFLICT");
   });
 
-  it("returns the 401 envelope when fullResponse is set", async () => {
+  it("returns the final 401 envelope when autoRefresh is off", async () => {
     const client = makeClient(memoryStore({ [GATE]: "t.jwt" }));
     globalThis.fetch = async () => jsonResponse(401, { error: { code: "UNAUTHORIZED" } });
     const out = await client.request("GET", "/v1/tip", null, {
       baseUrl: GATE,
       fullResponse: true,
+      autoRefresh: false,
     });
     assert.equal(out.status, 401);
+  });
+
+  it("on 401 adopts a newer token from the store before logging in", async () => {
+    const store = memoryStore({ [GATE]: "old.jwt" });
+    const client = makeClient(store);
+    let logins = 0;
+    client.login_server = async () => {
+      logins += 1;
+      return { jwt_token: "x" };
+    };
+    const seen = [];
+    globalThis.fetch = async (_url, opts) => {
+      seen.push(opts.headers.Authorization);
+      if (opts.headers.Authorization === "Bearer old.jwt") {
+        // Sibling process rotated the shared session after this call started.
+        store.data.set(GATE, "other-process.jwt");
+        return jsonResponse(401, { error: { code: "INVALIDATED_TOKEN" } });
+      }
+      return opts.headers.Authorization === "Bearer other-process.jwt"
+        ? jsonResponse(200, { ok: true })
+        : jsonResponse(401, {});
+    };
+    const out = await client.request("GET", "/v1/tip", null, { baseUrl: GATE, fullResponse: true });
+    assert.equal(out.status, 200);
+    assert.equal(logins, 0);
+    assert.deepEqual(seen, ["Bearer old.jwt", "Bearer other-process.jwt"]);
   });
 });
 
@@ -207,19 +257,55 @@ describe("RoditClient federated token isolation", () => {
     const sent = [];
     globalThis.fetch = async (url, opts) => {
       sent.push({ url, auth: opts.headers.Authorization || null });
+      if (String(url).includes("/api/refresh")) {
+        return jsonResponse(401, {});
+      }
       if (url.startsWith(OWN) && opts.headers.Authorization !== "Bearer own.jwt") {
         return jsonResponse(401, {});
       }
       return jsonResponse(200, { ok: true });
     };
-    await assert.rejects(
-      () => client.request("GET", "/v1/me", null),
-      (err) => err.statusCode === 401
-    );
+    await client.request("GET", "/v1/me", null);
 
-    for (const s of sent.filter((x) => x.url.startsWith(OWN))) {
+    for (const s of sent.filter((x) => String(x.url).startsWith(OWN))) {
       assert.notEqual(s.auth, "Bearer gate.jwt", `leaked to ${s.url}`);
     }
+    assert.equal(sent.at(-1).auth, "Bearer own.jwt");
+  });
+});
+
+describe("RoditClient.refreshToken", () => {
+  let prevFetch;
+
+  beforeEach(() => {
+    prevFetch = globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = prevFetch;
+  });
+
+  it("uses the configured own endpoint for /api/refresh (no login)", async () => {
+    const store = memoryStore({ [OWN]: "cur.jwt" });
+    const client = makeClient(store);
+    let loggedIn = false;
+    client.login_server = async () => {
+      loggedIn = true;
+      return { jwt_token: "x" };
+    };
+    let refreshUrl;
+    globalThis.fetch = async (url) => {
+      refreshUrl = url;
+      return jsonResponse(200, { token: "refreshed.jwt" });
+    };
+
+    const token = await client.refreshToken();
+
+    assert.equal(refreshUrl, `${OWN}/api/refresh`);
+    assert.equal(token, "refreshed.jwt");
+    assert.equal(loggedIn, false);
+    assert.equal(store.data.get(OWN), "refreshed.jwt");
+    assert.equal(await client.getSessionToken(), "refreshed.jwt");
   });
 });
 

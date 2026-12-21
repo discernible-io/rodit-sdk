@@ -28,6 +28,7 @@ const stateManager = require('../blockchain/statemanager');
 const {
   nearorg_rpc_tokenfromroditid,
   nearorg_rpc_fetchpublickeybytes,
+  isNearRpcUnavailable,
 } = require("../blockchain/blockchainservice");
 
 // Dynamic import for ESM 'jose' in CommonJS context
@@ -1921,7 +1922,15 @@ function resolveCredentialExpirationUnix(now, sessionExpiration, own_rodit) {
           result: "failure",
           error_type: error.name || "Unknown",
         });
-  
+
+      // Keep RPC unavailability distinguishable from a bad JWT. Wrapping
+      // drops name/code/status and authenticate_apicall then answers
+      // 403 INVALID_TOKEN for a rate-limited or down RPC.
+      if (isNearRpcUnavailable(error)) {
+        if (!error.code) error.code = "NEAR_RPC_UNAVAILABLE";
+        throw error;
+      }
+
       throw new Error(`JWT token validation failed: ${error.message}`);
     }
   }

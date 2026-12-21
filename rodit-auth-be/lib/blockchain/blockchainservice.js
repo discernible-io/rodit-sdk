@@ -372,10 +372,33 @@ class NearRpcError extends Error {
   constructor(message, details = {}) {
     super(message);
     this.name = "NearRpcError";
+    this.code = "NEAR_RPC_UNAVAILABLE";
     this.status = details.status == null ? null : details.status;
     this.providerMessage = details.providerMessage || "";
     this.creditFailure = details.creditFailure === true;
   }
+}
+
+/**
+ * True when JWT/login validation failed because NEAR RPC was unavailable
+ * (429 / 5xx / timeout), not because the token or RODiT was invalid.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function isNearRpcUnavailable(error) {
+  if (!error || typeof error !== "object") return false;
+  if (error.name === "NearRpcError" || error.code === "NEAR_RPC_UNAVAILABLE") {
+    return true;
+  }
+  const status = Number(error.status ?? error.statusCode);
+  if (status === 429 || status >= 500) return true;
+  const message = String(error.message || "");
+  if (/NEAR RPC/i.test(message)) return true;
+  if (/HTTP 429\b/.test(message) || /HTTP 5\d\d\b/.test(message)) return true;
+  if (error.name === "AbortError" || error.code === "ETIMEDOUT") return true;
+  if (/timeout|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT/i.test(message)) return true;
+  if (error.cause) return isNearRpcUnavailable(error.cause);
+  return false;
 }
 
 function clipRpcText(value, max = 500) {
@@ -1836,7 +1859,7 @@ async function nearorg_rpc_rodit_owner(token_id){
       statusCode: response.status
     });
     logger.metric("near_rpc_calls",duration,{result:"failure",method:"rodit_token_owner",status_code:response.status});
-    throw new Error(`HTTP ${response.status}`);
+    throw nearRpcFailure(response.status, `HTTP ${response.status}`);
   }
   const parsed = await response.json();
   logger.metric("near_rpc_calls",duration,{result:"success",method:"rodit_token_owner"});
@@ -2227,6 +2250,7 @@ async function fetchWithRetry(url, options = {}) {
 module.exports = {
     RODiT,
     NearRpcError,
+    isNearRpcUnavailable,
     PayloadNEP413,
     PayloadNEP413Schema,
     CONSTANTS,
